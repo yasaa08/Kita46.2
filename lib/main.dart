@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'quick_access_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +17,8 @@ import 'settings_page.dart';
 import 'splash_screen.dart';
 import 'app_settings.dart';
 import 'streak_service.dart';
+import 'theme/app_typography.dart';
+import 'package:flutter_islamic_icons/flutter_islamic_icons.dart';
 
 // Import Halaman Menu
 import 'daftar_surah_page.dart';
@@ -82,51 +86,65 @@ class _MyAppState extends State<MyApp> {
 
   void _onSettingsChange() => setState(() {});
 
-  static const _sageColor = Color(0xFFB2C8BA);
-  static const _emeraldColor = Color(0xFF3F6A58);
-
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: MyApp.navigatorKey,
       title: 'Kita 46.2',
       themeMode: _settings.themeMode,
-      // ── Dark Theme (existing) ──
+      // ── Dark Theme (Dynamic Seed Color + Android 16 M3 Expressive Typography) ──
       darkTheme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: _sageColor,
+          seedColor: _settings.seedColor,
           brightness: Brightness.dark,
-          surface: const Color(0xFF1A1C19),
+          surface: _settings.surfaceColor,
           onSurface: const Color(0xFFE2E3DD),
         ),
-        scaffoldBackgroundColor: const Color(0xFF1A1C19),
-        fontFamily: 'Roboto',
+        scaffoldBackgroundColor: _settings.bgColor,
+        textTheme: AppTypography.createTextTheme(const Color(0xFFE2E3DD)),
+        appBarTheme: AppBarTheme(
+          backgroundColor: _settings.bgColor,
+          foregroundColor: const Color(0xFFE2E3DD),
+          elevation: 0,
+          titleTextStyle: AppTypography.title(
+            size: 20,
+            weight: FontWeight.w700,
+            letterSpacing: -0.3,
+            color: const Color(0xFFE2E3DD),
+          ),
+        ),
       ),
-      // ── Light Theme ──
+      // ── Light Theme (Dynamic Seed Color + Android 16 M3 Expressive Typography) ──
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.light,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2D5A43),
+          seedColor: _settings.seedColor,
           brightness: Brightness.light,
-          surface: const Color(0xFFF8F7F2),
+          surface: _settings.surfaceColor,
           onSurface: const Color(0xFF1A1C19),
         ),
-        scaffoldBackgroundColor: const Color(0xFFF8F7F2),
-        fontFamily: 'Roboto',
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFFF8F7F2),
-          foregroundColor: Color(0xFF1A1C19),
+        scaffoldBackgroundColor: _settings.bgColor,
+        textTheme: AppTypography.createTextTheme(const Color(0xFF1A1C19)),
+        appBarTheme: AppBarTheme(
+          backgroundColor: _settings.bgColor,
+          foregroundColor: const Color(0xFF1A1C19),
           elevation: 0,
+          titleTextStyle: AppTypography.title(
+            size: 20,
+            weight: FontWeight.w700,
+            letterSpacing: -0.3,
+            color: const Color(0xFF1A1C19),
+          ),
         ),
         cardTheme: CardThemeData(
-          color: const Color(0xFFFFFFFF),
+          color: _settings.surfaceColor,
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: Color(0xFFE8E7E0), width: 1),
+            side: BorderSide(color: _settings.containerBorderColor, width: 1),
           ),
         ),
       ),
@@ -162,6 +180,257 @@ PageRoute buildSlideRoute(Widget page, {Offset begin = const Offset(1.0, 0.0)}) 
   );
 }
 
+// ─── Menu Custom Painters (Watermark Line Art) ───────────────────────────────
+
+/// Sacred 8-Pointed Star (Rub el Hizb) watermark for Al-Qur'an
+class _RubElHizbPainter extends CustomPainter {
+  final Color color;
+  const _RubElHizbPainter({this.color = const Color(0x38FFFFFF)});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.15
+      ..isAntiAlias = true;
+
+    final cx = size.width * 0.50;
+    final cy = size.height * 0.44;
+    final r = size.height * 0.38;
+
+    canvas.drawCircle(Offset(cx, cy), r, paint);
+    canvas.drawCircle(Offset(cx, cy), r * 0.72, paint);
+    canvas.drawCircle(Offset(cx, cy), r * 0.28, paint);
+
+    final path1 = Path();
+    final half1 = r * 0.68;
+    path1.addRect(Rect.fromCenter(center: Offset(cx, cy), width: half1 * 2, height: half1 * 2));
+    canvas.drawPath(path1, paint);
+
+    canvas.save();
+    canvas.translate(cx, cy);
+    canvas.rotate(pi / 4);
+    canvas.translate(-cx, -cy);
+    final path2 = Path();
+    path2.addRect(Rect.fromCenter(center: Offset(cx, cy), width: half1 * 2, height: half1 * 2));
+    canvas.drawPath(path2, paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Concentric circle ripples (exact match to Card 1 in reference photo) for PR 13
+class _ConcentricCirclesPainter extends CustomPainter {
+  final Color color;
+  const _ConcentricCirclesPainter({this.color = const Color(0x38FFFFFF)});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.15
+      ..isAntiAlias = true;
+
+    final cx = size.width * 0.50;
+    final cy = size.height * 0.44;
+    final baseR = size.height * 0.40;
+
+    canvas.drawCircle(Offset(cx, cy), baseR * 0.30, paint);
+    canvas.drawCircle(Offset(cx, cy), baseR * 0.60, paint);
+    canvas.drawCircle(Offset(cx, cy), baseR * 0.90, paint);
+    canvas.drawCircle(Offset(cx, cy), baseR * 1.20, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// 8-Petal Rosette Flower (exact match to Card 2 in reference photo) for Doa Harian
+class _RosettePainter extends CustomPainter {
+  final Color color;
+  const _RosettePainter({this.color = const Color(0x38FFFFFF)});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.15
+      ..isAntiAlias = true;
+
+    final cx = size.width * 0.50;
+    final cy = size.height * 0.44;
+    final r = size.height * 0.38;
+    final petalR = r * 0.55;
+
+    canvas.drawCircle(Offset(cx, cy), r * 0.22, paint);
+
+    for (int i = 0; i < 8; i++) {
+      final angle = i * (pi / 4);
+      final px = cx + cos(angle) * petalR;
+      final py = cy + sin(angle) * petalR;
+      canvas.drawCircle(Offset(px, py), petalR, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// 12-Ray Sacred Mandala Star for Asmaul Husna
+class _MandalaStarPainter extends CustomPainter {
+  final Color color;
+  const _MandalaStarPainter({this.color = const Color(0x38FFFFFF)});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.15
+      ..isAntiAlias = true;
+
+    final cx = size.width * 0.50;
+    final cy = size.height * 0.44;
+    final r = size.height * 0.38;
+
+    canvas.drawCircle(Offset(cx, cy), r * 0.25, paint);
+    canvas.drawCircle(Offset(cx, cy), r * 0.65, paint);
+    canvas.drawCircle(Offset(cx, cy), r * 1.05, paint);
+
+    for (int i = 0; i < 12; i++) {
+      final angle = i * (pi / 6);
+      final x1 = cx + cos(angle) * (r * 0.25);
+      final y1 = cy + sin(angle) * (r * 0.25);
+      final x2 = cx + cos(angle) * (r * 1.05);
+      final y2 = cy + sin(angle) * (r * 1.05);
+      canvas.drawLine(Offset(x1, y1), Offset(x2, y2), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Architectural Islamic Arches & Mihrab for Sholat Sunnah
+class _DomeArchesPainter extends CustomPainter {
+  final Color color;
+  const _DomeArchesPainter({this.color = const Color(0x38FFFFFF)});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.15
+      ..isAntiAlias = true;
+
+    final cx = size.width * 0.50;
+    final bottomY = size.height * 0.78;
+    final maxH = size.height * 0.60;
+
+    for (int i = 1; i <= 4; i++) {
+      final w = (size.height * 0.22) * i;
+      final h = (maxH / 4) * i;
+      final topY = bottomY - h;
+
+      final path = Path();
+      path.moveTo(cx - w, bottomY);
+      path.lineTo(cx - w, bottomY - h * 0.45);
+      path.cubicTo(
+        cx - w * 0.8, topY + h * 0.2,
+        cx - w * 0.2, topY + h * 0.05,
+        cx, topY,
+      );
+      path.cubicTo(
+        cx + w * 0.2, topY + h * 0.05,
+        cx + w * 0.8, topY + h * 0.2,
+        cx + w, bottomY - h * 0.45,
+      );
+      path.lineTo(cx + w, bottomY);
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Acoustic Resonance Harmonic Rings for Murottal
+class _AcousticRingsPainter extends CustomPainter {
+  final Color color;
+  const _AcousticRingsPainter({this.color = const Color(0x38FFFFFF)});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.15
+      ..isAntiAlias = true;
+
+    final cx = size.width * 0.50;
+    final cy = size.height * 0.44;
+    final r = size.height * 0.38;
+
+    canvas.drawCircle(Offset(cx, cy), r * 0.35, paint);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy), width: r * 1.5, height: r * 0.9),
+      paint,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy), width: r * 0.9, height: r * 1.5),
+      paint,
+    );
+    canvas.drawCircle(Offset(cx, cy), r * 1.05, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _MenuCardModel {
+  final String title;
+  final IconData icon;
+  final Widget page;
+  final Color startColor;
+  final Color endColor;
+  final Color glowColor;
+  final CustomPainter painter;
+
+  const _MenuCardModel({
+    required this.title,
+    required this.icon,
+    required this.page,
+    required this.startColor,
+    required this.endColor,
+    required this.glowColor,
+    required this.painter,
+  });
+}
+
+class _ThreePrayers {
+  final String prevName;
+  final String prevTime;
+  final String currName;
+  final String currTime;
+  final String nextName;
+  final String nextTime;
+
+  const _ThreePrayers({
+    required this.prevName,
+    required this.prevTime,
+    required this.currName,
+    required this.currTime,
+    required this.nextName,
+    required this.nextTime,
+  });
+}
+
 // ─── HomePage ─────────────────────────────────────────────────────────────────
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -176,14 +445,32 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   final QuickAccessService _quickAccess = QuickAccessService();
   final PrayerTimeService _prayerService = PrayerTimeService();
   final PrayerNotificationService _prayerNotifService = PrayerNotificationService();
-  final PageController _headerPageCtrl = PageController();
-  int _headerPageIndex = 0;
   StreamSubscription<Uri?>? _widgetClickSub;
   Timer? _countdownTimer;
+  bool _isMenuSlideMode = false;
+
+  void _loadMenuViewPreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mounted) {
+        setState(() {
+          _isMenuSlideMode = prefs.getBool('menu_slide_mode') ?? false;
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _saveMenuViewPreference(bool isSlide) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('menu_slide_mode', isSlide);
+    } catch (_) {}
+  }
 
   @override
   void initState() {
     super.initState();
+    _loadMenuViewPreference();
     _loadAllSearchData();
     WidgetService.refreshFromFirestore();
     _settings.addListener(_onSettingsChange);
@@ -218,7 +505,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _quickAccess.removeListener(_onQuickAccessChange);
     _prayerService.removeListener(_onPrayerChange);
     _prayerNotifService.removeListener(_onPrayerNotifChange);
-    _headerPageCtrl.dispose();
     _widgetClickSub?.cancel();
     _countdownTimer?.cancel();
     super.dispose();
@@ -483,14 +769,51 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
                 // Menu Section Title
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
                       "Menu",
-                      style: TextStyle(
+                      style: AppTypography.titleLarge(
                         color: textColor,
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.2,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        if (_settings.hapticEnabled) HapticFeedback.selectionClick();
+                        setState(() {
+                          _isMenuSlideMode = !_isMenuSlideMode;
+                        });
+                        _saveMenuViewPreference(_isMenuSlideMode);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: surfaceColor,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _isMenuSlideMode
+                                  ? Icons.grid_view_rounded
+                                  : Icons.view_carousel_rounded,
+                              size: 14,
+                              color: sageColor,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              _isMenuSlideMode ? "Grid" : "Slide",
+                              style: AppTypography.label(
+                                size: 12,
+                                weight: FontWeight.w600,
+                                color: sageColor,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -511,38 +834,33 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           ),
         ],
       ),
-      // FAB Saran — Bisa diakses tamu juga
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          if (_settings.hapticEnabled) HapticFeedback.lightImpact();
-          final user = FirebaseAuth.instance.currentUser;
-          if (user != null && !user.isAnonymous) {
-            _showFeedbackDialog(
-                context, sageColor, surfaceColor, user.email ?? '');
-          } else {
-            _showGuestFeedbackDialog(context, sageColor, surfaceColor);
-          }
-        },
-        backgroundColor: surfaceColor,
-        elevation: _settings.isDarkMode ? 0 : 2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: _settings.isDarkMode
-                ? sageColor.withOpacity(0.2)
-                : const Color(0xFFE8E7E0),
-            width: 1,
-          ),
-        ),
-        icon: Icon(Icons.chat_bubble_outline_rounded, color: sageColor, size: 20),
-        label: Text("Saran",
-            style: TextStyle(
-                color: sageColor, fontSize: 13, fontWeight: FontWeight.bold)),
-      ),
     );
   }
 
-  // ─── Header Carousel & Slides ───────────────────────────────────────────────
+  // ─── Header Prayer & Resume Unified Card ───────────────────────────────────
+
+  _ThreePrayers _getThreeConsecutivePrayers(String currentNextPrayerName) {
+    const prayers = ['Subuh', 'Dzuhur', 'Ashar', 'Maghrib', 'Isya'];
+    final prayerTimes = _prayerService.getPrayerTimes();
+    int idx = prayers.indexOf(currentNextPrayerName);
+    if (idx == -1) idx = 0;
+
+    final prevIdx = (idx - 1 + prayers.length) % prayers.length;
+    final nextIdx = (idx + 1) % prayers.length;
+
+    final prevName = prayers[prevIdx];
+    final currName = prayers[idx];
+    final nextName = prayers[nextIdx];
+
+    return _ThreePrayers(
+      prevName: prevName,
+      prevTime: prayerTimes[prevName] ?? '--:--',
+      currName: currName,
+      currTime: prayerTimes[currName] ?? '--:--',
+      nextName: nextName,
+      nextTime: prayerTimes[nextName] ?? '--:--',
+    );
+  }
 
   Widget _buildHeaderCarousel({
     required BuildContext context,
@@ -554,6 +872,20 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     required Map<String, String> nextPrayer,
   }) {
     final isDark = _settings.isDarkMode;
+    final hijriDate = _prayerService.getHijriDateString();
+    final cityName = _prayerService.selectedCity.name;
+    final provinceName = _prayerService.selectedCity.province;
+    final prayerName = nextPrayer['name'] ?? 'Subuh';
+    final prayerTime = nextPrayer['time'] ?? '04:40';
+    final threePrayers = _getThreeConsecutivePrayers(prayerName);
+
+    const textShadows = [
+      Shadow(
+        color: Color(0xCC000000),
+        blurRadius: 6,
+        offset: Offset(0, 1),
+      ),
+    ];
 
     return SizedBox(
       height: 335,
@@ -575,7 +907,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             ),
           ),
 
-          // 2. High-Contrast Gradient Scrim (Identical model for both modes)
+          // 2. High-Contrast Gradient Scrim (Vibrant & Mosque Photo Friendly)
           Positioned.fill(
             child: Container(
               decoration: BoxDecoration(
@@ -583,18 +915,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Colors.black.withOpacity(0.45),
-                    Colors.black.withOpacity(0.30),
-                    Colors.black.withOpacity(0.65),
+                    Colors.black.withValues(alpha: 0.35),
+                    Colors.black.withValues(alpha: 0.12),
+                    Colors.black.withValues(alpha: 0.38),
                     bgColor,
                   ],
-                  stops: const [0.0, 0.4, 0.8, 1.0],
+                  stops: const [0.0, 0.40, 0.82, 1.0],
                 ),
               ),
             ),
           ),
 
-          // 2. Content overlay
+          // 3. Content overlay
           SafeArea(
             bottom: false,
             child: Column(
@@ -606,7 +938,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: Row(
                     children: [
-                      // Search Bar Glassmorphism / Milk Card
+                      // Search Bar Glassmorphism
                       Expanded(
                         child: GestureDetector(
                           onTap: () {
@@ -621,18 +953,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             decoration: BoxDecoration(
                               color: isDark
-                                  ? surfaceColor.withOpacity(0.7)
-                                  : Colors.white.withOpacity(0.92),
+                                  ? surfaceColor.withValues(alpha: 0.7)
+                                  : Colors.white.withValues(alpha: 0.92),
                               borderRadius: BorderRadius.circular(22),
                               border: Border.all(
                                 color: isDark
-                                    ? sageColor.withOpacity(0.25)
+                                    ? sageColor.withValues(alpha: 0.25)
                                     : const Color(0xFFE2E0D8),
                                 width: 1,
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withOpacity(isDark ? 0.2 : 0.08),
+                                  color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.08),
                                   blurRadius: 8,
                                   offset: const Offset(0, 2),
                                 ),
@@ -645,12 +977,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                                 const SizedBox(width: 10),
                                 Text(
                                   'Cari surah, doa...',
-                                  style: TextStyle(
+                                  style: AppTypography.body(
+                                    size: 13.5,
+                                    weight: FontWeight.w400,
                                     color: isDark
-                                        ? textColor.withOpacity(0.6)
+                                        ? textColor.withValues(alpha: 0.6)
                                         : const Color(0xFF555952),
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ],
@@ -666,18 +998,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         height: 44,
                         decoration: BoxDecoration(
                           color: isDark
-                              ? surfaceColor.withOpacity(0.7)
-                              : Colors.white.withOpacity(0.92),
+                              ? surfaceColor.withValues(alpha: 0.7)
+                              : Colors.white.withValues(alpha: 0.92),
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: isDark
-                                ? sageColor.withOpacity(0.25)
+                                ? sageColor.withValues(alpha: 0.25)
                                 : const Color(0xFFE2E0D8),
                             width: 1,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(isDark ? 0.2 : 0.08),
+                              color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.08),
                               blurRadius: 8,
                               offset: const Offset(0, 2),
                             ),
@@ -690,7 +1022,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                             child: Icon(
                               Icons.settings_outlined,
                               color: isDark
-                                  ? textColor.withOpacity(0.9)
+                                  ? textColor.withValues(alpha: 0.9)
                                   : const Color(0xFF222620),
                               size: 20,
                             ),
@@ -714,515 +1046,485 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
                 const SizedBox(height: 12),
 
-                // Carousel PageView (Slide 1: Jadwal Sholat & Slide 2: Riwayat)
+                // ─── Single Unified Prayer & Resume Card (Jadwal Salat di Kiri Tengah, Save di Kanan Bawah) ───
                 Expanded(
-                  child: PageView(
-                    controller: _headerPageCtrl,
-                    onPageChanged: (idx) {
-                      setState(() {
-                        _headerPageIndex = idx;
-                      });
-                    },
-                    children: [
-                      // Slide 1: Sholat & Hijriyah
-                      _buildPrayerSlide(
-                        sageColor: sageColor,
-                        surfaceColor: surfaceColor,
-                        textColor: textColor,
-                        theme: theme,
-                        nextPrayer: nextPrayer,
-                      ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      children: [
+                        // Row 1: Tanggal Hijriyah & Lokasi Kota
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                hijriDate,
+                                style: AppTypography.label(
+                                  size: 12,
+                                  weight: FontWeight.w500,
+                                  color: Colors.white,
+                                  shadows: textShadows,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            GestureDetector(
+                              onTap: () {
+                                if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+                                _showCityPickerModal(sageColor, surfaceColor, textColor);
+                              },
+                              behavior: HitTestBehavior.opaque,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.location_on_rounded,
+                                    size: 14,
+                                    color: sageColor,
+                                    shadows: textShadows,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    provinceName.isNotEmpty ? '$cityName, $provinceName' : cityName,
+                                    style: AppTypography.title(
+                                      size: 12.5,
+                                      weight: FontWeight.w600,
+                                      letterSpacing: -0.2,
+                                      color: Colors.white,
+                                      shadows: textShadows,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: Colors.white,
+                                    shadows: textShadows,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
 
-                      // Slide 2: Riwayat
-                      _buildHistorySlide(
-                        sageColor: sageColor,
-                        surfaceColor: surfaceColor,
-                        textColor: textColor,
-                      ),
-                    ],
-                  ),
-                ),
+                        // Main Content Area: Kiri Tetap Dipinggir Vertikal di Tengah-tengah, Kanan Lebih ke Bawah
+                        Expanded(
+                          child: Row(
+                            children: [
+                              // Kiri: Tetap di Pinggir Kiri, Vertikal di Tengah-tengah (Bukan di Atas, Bukan di Bawah)
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: _buildVerticalPrayerReel(
+                                  threePrayers: threePrayers,
+                                  sageColor: sageColor,
+                                ),
+                              ),
 
-                const SizedBox(height: 6),
+                              const Spacer(),
 
-                // 2 Dots Indicator
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: List.generate(2, (idx) {
-                    final isActive = _headerPageIndex == idx;
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 250),
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      width: isActive ? 22 : 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: isActive
-                            ? sageColor
-                            : Colors.white24,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    );
-                  }),
-                ),
-
-                const SizedBox(height: 8),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPrayerSlide({
-    required Color sageColor,
-    required Color surfaceColor,
-    required Color textColor,
-    required MosqueThemeData theme,
-    required Map<String, String> nextPrayer,
-  }) {
-    final formattedCountdown = _prayerService.getFormattedCountdown();
-    final hijriDate = _prayerService.getHijriDateString();
-    final cityName = _prayerService.selectedCity.name;
-    final provinceName = _prayerService.selectedCity.province;
-    final prayerName = nextPrayer['name'] ?? 'Subuh';
-    final prayerTime = nextPrayer['time'] ?? '04:40';
-    final progress = _prayerService.getProgressToNextPrayer();
-    const textShadows = [
-      Shadow(
-        color: Color(0xCC000000),
-        blurRadius: 6,
-        offset: Offset(0, 1),
-      ),
-    ];
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // ── 1. Top Row: Tanggal & Lokasi (Sejajar, Clean, Tanpa Kotak Pil) ──
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // Tanggal Hijriyah
-              Flexible(
-                child: Text(
-                  hijriDate,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.2,
-                    shadows: textShadows,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-
-              // Lokasi Kota + Dropdown (Teks Clean)
-              GestureDetector(
-                onTap: () {
-                  if (_settings.hapticEnabled) HapticFeedback.lightImpact();
-                  _showCityPickerModal(sageColor, surfaceColor, textColor);
-                },
-                behavior: HitTestBehavior.opaque,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.location_on_rounded,
-                      size: 14,
-                      color: sageColor,
-                      shadows: textShadows,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      provinceName.isNotEmpty ? '$cityName, $provinceName' : cityName,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        shadows: textShadows,
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 16,
-                      color: Colors.white,
-                      shadows: textShadows,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          // ── 2. Middle: Nama Sholat & Jam Sholat (Besar) ──
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                prayerName,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.3,
-                  shadows: textShadows,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                prayerTime,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 42,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -1.0,
-                  height: 1.05,
-                  shadows: [
-                    Shadow(
-                      color: Color(0xE6000000),
-                      blurRadius: 10,
-                      offset: Offset(0, 2),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          // ── 3. Bottom: Countdown (Ukuran Medium di Atas Garis) & Garis Progress Bar ──
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Countdown di Atas Garis (Ukuran Medium)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.timer_outlined,
-                    size: 14,
-                    color: sageColor,
-                    shadows: textShadows,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    formattedCountdown,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.4,
-                      shadows: textShadows,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'lagi',
-                    style: TextStyle(
-                      color: sageColor,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      shadows: textShadows,
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 8),
-
-              // Garis Progress Bar (Di Bawah Countdown)
-              Container(
-                height: 4,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.25),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: FractionallySizedBox(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: progress.clamp(0.01, 1.0),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: sageColor,
-                      borderRadius: BorderRadius.circular(4),
-                      boxShadow: [
-                        BoxShadow(
-                          color: sageColor.withOpacity(0.5),
-                          blurRadius: 4,
-                          spreadRadius: 0.5,
+                              // Kanan: Tetap di Kanan, Posisi Lebih ke Bawah (Tidak Kehalang)
+                              Align(
+                                alignment: Alignment.bottomRight,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: _buildRightUnifiedResumeCard(
+                                    context: context,
+                                    sageColor: sageColor,
+                                    surfaceColor: surfaceColor,
+                                    textColor: textColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
-            ],
+
+                const SizedBox(height: 10),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildHistorySlide({
+  // ─── Kincir Jadwal Salat Vertikal (Dipinggir Kiri, Vertikal di Tengah-tengah) ──
+  Widget _buildVerticalPrayerReel({
+    required _ThreePrayers threePrayers,
+    required Color sageColor,
+  }) {
+    const textShadows = [
+      Shadow(
+        color: Color(0xD9000000),
+        blurRadius: 6,
+        offset: Offset(0, 1),
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 1. Adzan Sebelumnya (Floating Teks Jelas di Atas)
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                threePrayers.prevName,
+                style: AppTypography.title(
+                  size: 13,
+                  weight: FontWeight.w600,
+                  letterSpacing: -0.2,
+                  color: Colors.white.withValues(alpha: 0.75),
+                  shadows: textShadows,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                threePrayers.prevTime,
+                style: AppTypography.title(
+                  size: 13,
+                  weight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                  color: Colors.white.withValues(alpha: 0.85),
+                  shadows: textShadows,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 8),
+
+        // 2. Adzan Berikutnya / Aktif (Badge Besar & Menonjol - Hero Item)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: sageColor,
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.35),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF161F18),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                threePrayers.currName.toUpperCase(),
+                style: AppTypography.title(
+                  size: 13,
+                  weight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                  color: const Color(0xFF161F18),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                threePrayers.currTime,
+                style: AppTypography.displayMedium(
+                  color: const Color(0xFF161F18),
+                  letterSpacing: -0.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 8),
+
+        // 3. Adzan Setelah Selanjutnya (Floating Teks Jelas di Bawah)
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                threePrayers.nextName,
+                style: AppTypography.title(
+                  size: 13,
+                  weight: FontWeight.w600,
+                  letterSpacing: -0.2,
+                  color: Colors.white.withValues(alpha: 0.75),
+                  shadows: textShadows,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                threePrayers.nextTime,
+                style: AppTypography.title(
+                  size: 13,
+                  weight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                  color: Colors.white.withValues(alpha: 0.85),
+                  shadows: textShadows,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ─── Save Al-Qur'an & Save PR 13 Menyatu (Kanan Bawah, Ramping) ─────────────
+  Widget _buildRightUnifiedResumeCard({
+    required BuildContext context,
     required Color sageColor,
     required Color surfaceColor,
     required Color textColor,
   }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-      child: StreamBuilder<DocumentSnapshot>(
-        stream: DatabaseService().userHistory,
-        builder: (context, snapshot) {
-          final user = FirebaseAuth.instance.currentUser;
-          if (user == null || user.isAnonymous) {
-            return _buildGuestCarouselHistory(sageColor, surfaceColor, textColor);
+    return StreamBuilder<DocumentSnapshot>(
+      stream: DatabaseService().userHistory,
+      builder: (context, snapshot) {
+        final user = FirebaseAuth.instance.currentUser;
+        final isGuest = user == null || user.isAnonymous;
+
+        String quranTitle = "Al-Qur'an";
+        String quranSubtitle = isGuest ? "Login simpan" : "Lanjut baca";
+        VoidCallback onQuranTap = () {
+          if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+          if (isGuest) {
+            Navigator.push(context, buildSlideRoute(const LoginPage()));
+          } else {
+            Navigator.push(context, buildSlideRoute(const DaftarSurahPage()));
           }
-          if (!snapshot.hasData || !snapshot.data!.exists) {
-            return _buildPlaceholderCarouselHistory(surfaceColor, textColor);
+        };
+
+        String prTitle = "PR 13";
+        String prSubtitle = isGuest ? "Mode Tamu" : "Mulai dzikir";
+        VoidCallback onPrTap = () {
+          if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+          if (isGuest) {
+            Navigator.push(context, buildSlideRoute(const LoginPage()));
+          } else {
+            final prMatch = _searchData.firstWhere(
+              (item) => item['type'] == 'PR 13',
+              orElse: () => {},
+            );
+            if (prMatch.isNotEmpty) {
+              Navigator.push(
+                context,
+                buildSlideRoute(Pr13DetailPage(
+                  doaData: prMatch['data'],
+                  initialCount: 0,
+                )),
+              );
+            }
+          }
+        };
+
+        if (!isGuest && snapshot.hasData && snapshot.data!.exists) {
+          final data = snapshot.data!.data() as Map<String, dynamic>? ?? {};
+          final surahDataRaw = data['last_read_surah'];
+          final int lastSurahNum = surahDataRaw is Map ? (surahDataRaw['number'] ?? 0) : 0;
+          final String surahName = surahDataRaw is Map ? (surahDataRaw['name'] ?? "") : "";
+          final int lastAyah = surahDataRaw is Map ? (surahDataRaw['ayah'] ?? 0) : 0;
+
+          if (lastSurahNum > 0 && surahName.isNotEmpty) {
+            quranTitle = surahName;
+            quranSubtitle = lastAyah > 0 ? "Ayat $lastAyah • Lanjut" : "Lanjut baca";
+            onQuranTap = () {
+              if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+              Navigator.push(
+                context,
+                buildSlideRoute(DetailSurahPage(
+                  surahNumber: lastSurahNum,
+                  surahName: surahName,
+                  revelation: '',
+                )),
+              );
+            };
           }
 
-          var data = snapshot.data!.data() as Map<String, dynamic>? ?? {};
-          var surahDataRaw = data['last_read_surah'];
-          int lastSurahNum =
-              surahDataRaw is Map ? (surahDataRaw['number'] ?? 0) : 0;
-          String surahName =
-              surahDataRaw is Map ? (surahDataRaw['name'] ?? "-") : "-";
-          int lastAyah =
-              surahDataRaw is Map ? (surahDataRaw['ayah'] ?? 0) : 0;
-          String lastPrTitle = data['last_pr13_title'] ?? '-';
-          int rawPrCount = (data['last_pr13_count'] ?? 0).toInt();
-          String? lastPrDate = data['last_pr13_date'] as String?;
+          final String lastPrTitle = data['last_pr13_title'] ?? '';
+          final int rawPrCount = (data['last_pr13_count'] ?? 0).toInt();
+          final String? lastPrDate = data['last_pr13_date'] as String?;
           final now = DateTime.now();
           final today = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-          int lastCount = (lastPrDate == today) ? rawPrCount : 0;
+          final int lastCount = (lastPrDate == today) ? rawPrCount : 0;
 
-          final isDark = _settings.isDarkMode;
-
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: isDark ? surfaceColor.withOpacity(0.85) : Colors.white.withOpacity(0.95),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(
-                color: isDark ? sageColor.withOpacity(0.25) : const Color(0xFFE2E0D8),
-                width: 1,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(isDark ? 0.2 : 0.08),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.history_rounded, size: 14, color: sageColor),
-                    const SizedBox(width: 6),
-                    Text(
-                      "RIWAYAT TERAKHIR",
-                      style: TextStyle(
-                        color: sageColor,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _historySubCard(
-                        "AL-QUR'AN",
-                        lastAyah > 0 ? "$surahName: $lastAyah" : surahName,
-                        "Lanjut Baca →",
-                        Icons.auto_stories,
-                        surfaceColor,
-                        textColor,
-                        sageColor,
-                        () {
-                          if (lastSurahNum > 0) {
-                            Navigator.push(
-                              context,
-                              buildSlideRoute(DetailSurahPage(
-                                surahNumber: lastSurahNum,
-                                surahName: surahName,
-                                revelation: '',
-                              )),
-                            );
-                          }
-                        },
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 55,
-                      color: textColor.withOpacity(0.12),
-                      margin: const EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    Expanded(
-                      child: _historySubCard(
-                        "PR 13",
-                        lastPrTitle,
-                        "Count: ${lastCount}x →",
-                        Icons.spa_rounded,
-                        surfaceColor,
-                        textColor,
-                        sageColor,
-                        () {
-                          if (lastPrTitle != '-') {
-                            final prMatch = _searchData.firstWhere(
-                              (item) =>
-                                  item['type'] == 'PR 13' &&
-                                  item['title'] == lastPrTitle,
-                              orElse: () => {},
-                            );
-                            if (prMatch.isNotEmpty) {
-                              Navigator.push(
-                                context,
-                                buildSlideRoute(Pr13DetailPage(
-                                  doaData: prMatch['data'],
-                                  initialCount: lastCount,
-                                )),
-                              );
-                            }
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildGuestCarouselHistory(
-      Color sageColor, Color surfaceColor, Color textColor) {
-    final isDark = _settings.isDarkMode;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? surfaceColor.withOpacity(0.85) : Colors.white.withOpacity(0.95),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: isDark ? sageColor.withOpacity(0.2) : const Color(0xFFE2E0D8),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.2 : 0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: sageColor.withOpacity(0.15),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(Icons.person_outline_rounded, color: sageColor, size: 20),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  "Mode Tamu",
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: textColor,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  "Login untuk menyimpan riwayat otomatis",
-                  style: TextStyle(
-                    color: isDark ? textColor.withOpacity(0.5) : const Color(0xFF5A5F56),
-                    fontSize: 11,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          TextButton(
-            onPressed: () {
+          if (lastPrTitle.isNotEmpty && lastPrTitle != '-') {
+            prTitle = lastPrTitle;
+            prSubtitle = lastCount > 0 ? "$lastCount hitungan • Lanjut" : "Mulai dzikir";
+            onPrTap = () {
               if (_settings.hapticEnabled) HapticFeedback.lightImpact();
-              Navigator.push(context, buildSlideRoute(const LoginPage()));
-            },
-            style: TextButton.styleFrom(
-              foregroundColor: sageColor,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              final prMatch = _searchData.firstWhere(
+                (item) => item['type'] == 'PR 13' && item['title'] == lastPrTitle,
+                orElse: () => {},
+              );
+              if (prMatch.isNotEmpty) {
+                Navigator.push(
+                  context,
+                  buildSlideRoute(Pr13DetailPage(
+                    doaData: prMatch['data'],
+                    initialCount: lastCount,
+                  )),
+                );
+              }
+            };
+          }
+        }
+
+        return Container(
+          width: 180,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.28),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.16),
+              width: 1,
             ),
-            child: const Text("Login",
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPlaceholderCarouselHistory(
-      Color surfaceColor, Color textColor) {
-    final isDark = _settings.isDarkMode;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? surfaceColor.withOpacity(0.85) : Colors.white.withOpacity(0.95),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: isDark ? Colors.white12 : const Color(0xFFE2E0D8),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.2 : 0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.auto_stories_outlined,
-                color: isDark ? textColor.withOpacity(0.3) : const Color(0xFF888B84), size: 20),
-            const SizedBox(width: 10),
-            Text(
-              "Belum ada riwayat bacaan",
-              style: TextStyle(
-                color: isDark ? textColor.withOpacity(0.4) : const Color(0xFF6B7066),
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 1. Al-Qur'an
+              InkWell(
+                onTap: onQuranTap,
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: sageColor.withValues(alpha: 0.25),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: Icon(Icons.auto_stories_rounded, color: sageColor, size: 14),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              quranTitle,
+                              style: AppTypography.title(
+                                size: 12.5,
+                                weight: FontWeight.w600,
+                                letterSpacing: -0.2,
+                                color: Colors.white,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              quranSubtitle,
+                              style: AppTypography.body(
+                                size: 10.5,
+                                weight: FontWeight.w400,
+                                color: Colors.white.withValues(alpha: 0.72),
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 15,
+                        color: Colors.white.withValues(alpha: 0.4),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ],
-        ),
-      ),
+
+              // Divider Halus
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+                child: Divider(
+                  height: 1,
+                  thickness: 0.6,
+                  color: Colors.white.withValues(alpha: 0.14),
+                ),
+              ),
+
+              // 2. PR 13
+              InkWell(
+                onTap: onPrTap,
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: sageColor.withValues(alpha: 0.25),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: Icon(Icons.spa_rounded, color: sageColor, size: 14),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              prTitle,
+                              style: AppTypography.title(
+                                size: 12.5,
+                                weight: FontWeight.w600,
+                                letterSpacing: -0.2,
+                                color: Colors.white,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              prSubtitle,
+                              style: AppTypography.body(
+                                size: 10.5,
+                                weight: FontWeight.w400,
+                                color: Colors.white.withValues(alpha: 0.72),
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 15,
+                        color: Colors.white.withValues(alpha: 0.4),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1234,7 +1536,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     required Color textColor,
   }) {
     final isDark = _settings.isDarkMode;
-    final primaryBtnBg = isDark ? sageColor : const Color(0xFF1E3A2F);
+    final primaryBtnBg = sageColor;
     final primaryBtnText = isDark ? const Color(0xFF1A1C19) : Colors.white;
 
     return Container(
@@ -1265,7 +1567,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             ),
             child: Icon(
               Icons.notifications_active_outlined,
-              color: isDark ? sageColor : const Color(0xFF1E3A2F),
+              color: sageColor,
               size: 20,
             ),
           ),
@@ -1277,18 +1579,20 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               children: [
                 Text(
                   "Aktifkan Adzan?",
-                  style: TextStyle(
+                  style: AppTypography.title(
+                    size: 14,
+                    weight: FontWeight.w700,
+                    letterSpacing: -0.25,
                     color: textColor,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   "Dapatkan pengingat waktu sholat.",
-                  style: TextStyle(
-                    color: textColor.withOpacity(0.6),
-                    fontSize: 11.5,
+                  style: AppTypography.body(
+                    size: 12,
+                    weight: FontWeight.w400,
+                    color: textColor.withValues(alpha: 0.65),
                   ),
                 ),
               ],
@@ -1330,10 +1634,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               ),
               child: Text(
                 "Aktifkan",
-                style: TextStyle(
+                style: AppTypography.label(
+                  size: 12,
+                  weight: FontWeight.w600,
                   color: primaryBtnText,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
                 ),
               ),
             ),
@@ -1343,114 +1647,152 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     );
   }
 
-  // ─── Bento Tile Box Menu (Opsi 3) ──────────────────────────────────────────
-
   Widget _buildBentoGridMenu(
       BuildContext context, Color sage, Color surface, Color textColor) {
-    final menuItems = [
-      {
-        'title': "Al-Qur'an",
-        'icon': Icons.menu_book_rounded,
-        'color': sage,
-        'page': const DaftarSurahPage(),
-      },
-      {
-        'title': "PR 13",
-        'icon': Icons.spa_rounded,
-        'color': sage,
-        'page': const Pr13Page(),
-      },
-      {
-        'title': "Doa Harian",
-        'icon': Icons.self_improvement_rounded,
-        'color': sage,
-        'page': const KumpulanDoaPage(),
-      },
-      {
-        'title': "Asmaul Husna",
-        'icon': Icons.tag_rounded,
-        'color': sage,
-        'page': const AsmaulHusnaPage(),
-      },
-      {
-        'title': "Sholat Sunnah",
-        'icon': Icons.mosque_rounded,
-        'color': sage,
-        'page': const SholatSunnahPage(),
-      },
-      {
-        'title': "Murottal",
-        'icon': Icons.headphones_rounded,
-        'color': sage,
-        'page': const MurottalPage(),
-      },
+    final items = [
+      _MenuCardModel(
+        title: "Al-Qur'an",
+        icon: FlutterIslamicIcons.quran2,
+        page: const DaftarSurahPage(),
+        startColor: const Color(0xFF1B4D36),
+        endColor: const Color(0xFF0C2419),
+        glowColor: const Color(0xFF2E8B57),
+        painter: const _RubElHizbPainter(),
+      ),
+      _MenuCardModel(
+        title: "PR 13",
+        icon: FlutterIslamicIcons.tasbih2,
+        page: const Pr13Page(),
+        startColor: const Color(0xFF134E7B),
+        endColor: const Color(0xFF071B2B),
+        glowColor: const Color(0xFF1E88E5),
+        painter: const _ConcentricCirclesPainter(),
+      ),
+      _MenuCardModel(
+        title: "Doa Harian",
+        icon: FlutterIslamicIcons.prayingPerson,
+        page: const KumpulanDoaPage(),
+        startColor: const Color(0xFF5A1E38),
+        endColor: const Color(0xFF180710),
+        glowColor: const Color(0xFFC2185B),
+        painter: const _RosettePainter(),
+      ),
+      _MenuCardModel(
+        title: "Asmaul Husna",
+        icon: FlutterIslamicIcons.allah99,
+        page: const AsmaulHusnaPage(),
+        startColor: const Color(0xFF6B4515),
+        endColor: const Color(0xFF1F1306),
+        glowColor: const Color(0xFFD4882B),
+        painter: const _MandalaStarPainter(),
+      ),
+      _MenuCardModel(
+        title: "Sholat Sunnah",
+        icon: FlutterIslamicIcons.sajadah,
+        page: const SholatSunnahPage(),
+        startColor: const Color(0xFF382563),
+        endColor: const Color(0xFF120C20),
+        glowColor: const Color(0xFF6A4FB8),
+        painter: const _DomeArchesPainter(),
+      ),
+      _MenuCardModel(
+        title: "Murottal",
+        icon: Icons.headphones_rounded,
+        page: const MurottalPage(),
+        startColor: const Color(0xFF125255),
+        endColor: const Color(0xFF071B1C),
+        glowColor: const Color(0xFF1CA7A6),
+        painter: const _AcousticRingsPainter(),
+      ),
     ];
+
+    if (_isMenuSlideMode) {
+      return SizedBox(
+        height: 155,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          clipBehavior: Clip.none,
+          itemCount: items.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 12),
+          itemBuilder: (ctx, i) {
+            return SizedBox(
+              width: 150,
+              child: _buildNewMenuCard(
+                context: ctx,
+                item: items[i],
+                index: i,
+                height: 155,
+              ),
+            );
+          },
+        ),
+      );
+    }
 
     return Column(
       children: [
         Row(
           children: [
             Expanded(
-              child: _buildBentoTile(
+              child: _buildNewMenuCard(
                 context: context,
-                item: menuItems[0],
-                surfaceColor: surface,
-                textColor: textColor,
+                item: items[0],
                 index: 0,
+                height: 124,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
-              child: _buildBentoTile(
+              child: _buildNewMenuCard(
                 context: context,
-                item: menuItems[1],
-                surfaceColor: surface,
-                textColor: textColor,
+                item: items[1],
                 index: 1,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _buildBentoTile(
-                context: context,
-                item: menuItems[2],
-                surfaceColor: surface,
-                textColor: textColor,
-                index: 2,
+                height: 124,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
-              child: _buildBentoTile(
+              child: _buildNewMenuCard(
                 context: context,
-                item: menuItems[3],
-                surfaceColor: surface,
-                textColor: textColor,
+                item: items[2],
+                index: 2,
+                height: 124,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _buildNewMenuCard(
+                context: context,
+                item: items[3],
                 index: 3,
+                height: 124,
               ),
             ),
-            const SizedBox(width: 10),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
             Expanded(
-              child: _buildBentoTile(
+              child: _buildNewMenuCard(
                 context: context,
-                item: menuItems[4],
-                surfaceColor: surface,
-                textColor: textColor,
+                item: items[4],
                 index: 4,
+                height: 124,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
-              child: _buildBentoTile(
+              child: _buildNewMenuCard(
                 context: context,
-                item: menuItems[5],
-                surfaceColor: surface,
-                textColor: textColor,
+                item: items[5],
                 index: 5,
+                height: 124,
               ),
             ),
           ],
@@ -1459,75 +1801,121 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildBentoTile({
+  Widget _buildNewMenuCard({
     required BuildContext context,
-    required Map<String, dynamic> item,
-    required Color surfaceColor,
-    required Color textColor,
+    required _MenuCardModel item,
     required int index,
+    required double height,
+    double? width,
   }) {
-    final title = item['title'] as String;
-    final icon = item['icon'] as IconData;
-    final color = item['color'] as Color;
-    final page = item['page'] as Widget;
     final isDark = _settings.isDarkMode;
 
     return Container(
+      height: height,
+      width: width,
       decoration: BoxDecoration(
-        color: surfaceColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark ? color.withOpacity(0.18) : const Color(0xFFE8E7E0),
-          width: 1,
+        borderRadius: BorderRadius.circular(22),
+        // ZERO BORDER OUTLINE (as explicitly requested: "border outline nya hapus aja")
+        gradient: RadialGradient(
+          center: const Alignment(-0.2, -0.3),
+          radius: 1.2,
+          colors: [
+            item.glowColor,
+            item.startColor,
+            item.endColor,
+          ],
+          stops: const [0.0, 0.45, 1.0],
         ),
         boxShadow: [
           BoxShadow(
-            color: isDark
-                ? Colors.black.withOpacity(0.25)
-                : const Color(0x0C000000),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.16),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
           onTap: () {
             if (_settings.hapticEnabled) HapticFeedback.lightImpact();
-            Navigator.push(context, buildSlideRoute(page));
+            Navigator.push(context, buildSlideRoute(item.page));
           },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: color.withOpacity(isDark ? 0.12 : 0.09),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: color.withOpacity(isDark ? 0.2 : 0.15),
-                      width: 1,
+                // 1. Centered geometric line-art watermark
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: item.painter,
+                  ),
+                ),
+
+                // 2. Top-Left Islamic Icon Pill
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: Container(
+                    padding: const EdgeInsets.all(7.5),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      item.icon,
+                      color: Colors.white.withValues(alpha: 0.95),
+                      size: 17,
                     ),
                   ),
-                  child: Icon(icon, color: color, size: 22),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: textColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.1,
+
+                // 3. Subtle bottom gradient overlay for crystal clear typography
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 65,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(22)),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.38),
+                        ],
+                      ),
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                ),
+
+                // 3. Card Content: Title at bottom-left (Plus Jakarta Sans Bold, M3 Expressive, no description)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: Text(
+                      item.title,
+                      style: AppTypography.title(
+                        size: 16,
+                        weight: FontWeight.w700,
+                        letterSpacing: -0.35,
+                        color: Colors.white,
+                        shadows: const [
+                          Shadow(
+                            color: Color(0x99000000),
+                            blurRadius: 4,
+                            offset: Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1535,9 +1923,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         ),
       ),
     )
-        .animate(delay: Duration(milliseconds: 60 + index * 35))
-        .fadeIn(duration: 300.ms)
-        .scale(begin: const Offset(0.92, 0.92), curve: Curves.easeOutBack);
+        .animate(delay: Duration(milliseconds: 50 + index * 30))
+        .fadeIn(duration: 280.ms)
+        .scale(begin: const Offset(0.93, 0.93), curve: Curves.easeOutBack);
   }
 
   // ─── Modal Pilih Kota (Tanpa GPS) ──────────────────────────────────────────
@@ -1593,6 +1981,132 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     ),
                     const SizedBox(height: 14),
 
+                    // Auto Location Card (GPS HP)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () async {
+                        if (_settings.hapticEnabled) HapticFeedback.selectionClick();
+                        setModalState(() {});
+                        final success = await _prayerService.detectDeviceLocation();
+                        if (mounted) {
+                          Navigator.pop(ctx);
+                          if (success) {
+                            showTopNotification(
+                              context,
+                              "Lokasi otomatis aktif: ${_prayerService.selectedCity.name}",
+                              icon: Icons.my_location_rounded,
+                            );
+                          } else {
+                            showTopNotification(
+                              context,
+                              "Gagal mendeteksi lokasi HP, pastikan GPS aktif",
+                              icon: Icons.location_off_rounded,
+                            );
+                          }
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: _prayerService.isAutoLocation
+                              ? sage.withOpacity(0.12)
+                              : textColor.withOpacity(0.04),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: _prayerService.isAutoLocation
+                                ? sage.withOpacity(0.4)
+                                : textColor.withOpacity(0.08),
+                            width: 1.2,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: sage.withOpacity(_prayerService.isAutoLocation ? 0.22 : 0.08),
+                                shape: BoxShape.circle,
+                              ),
+                              child: _prayerService.isDetectingLocation
+                                  ? Center(
+                                      child: SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: sage,
+                                        ),
+                                      ),
+                                    )
+                                  : Icon(
+                                      Icons.my_location_rounded,
+                                      color: sage,
+                                      size: 19,
+                                    ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        "Gunakan Lokasi HP (GPS)",
+                                        style: TextStyle(
+                                          color: textColor,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                      if (_prayerService.isAutoLocation) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: sage,
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: const Text(
+                                            "AKTIF",
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w900,
+                                              letterSpacing: 0.5,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _prayerService.isAutoLocation
+                                        ? "Otomatis: ${_prayerService.selectedCity.name} (${_prayerService.selectedCity.province})"
+                                        : "Deteksi otomatis kota & koordinat dari HP",
+                                    style: TextStyle(
+                                      color: textColor.withOpacity(0.55),
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              _prayerService.isAutoLocation
+                                  ? Icons.check_circle_rounded
+                                  : Icons.chevron_right_rounded,
+                              color: _prayerService.isAutoLocation ? sage : textColor.withOpacity(0.35),
+                              size: 20,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
                     // Search field
                     TextField(
                       onChanged: (val) {
@@ -1602,7 +2116,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       },
                       style: TextStyle(color: textColor, fontSize: 14),
                       decoration: InputDecoration(
-                        hintText: "Cari nama kota / provinsi...",
+                        hintText: "Atau pilih kota manual...",
                         hintStyle: TextStyle(
                           color: textColor.withOpacity(0.4),
                           fontSize: 13,
@@ -1639,7 +2153,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         ),
                         itemBuilder: (context, i) {
                           final city = filtered[i];
-                          final isSelected =
+                          final isSelected = !_prayerService.isAutoLocation &&
                               city.name == _prayerService.selectedCity.name;
 
                           return ListTile(
@@ -1670,6 +2184,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                               if (_settings.hapticEnabled) HapticFeedback.lightImpact();
                               _prayerService.setCity(city);
                               Navigator.pop(ctx);
+                              showTopNotification(
+                                context,
+                                "Kota jadwal sholat: ${city.name}",
+                                icon: Icons.location_on_rounded,
+                              );
                             },
                           );
                         },
@@ -1737,11 +2256,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           children: [
             Text(
               "Quick Access",
-              style: TextStyle(
+              style: AppTypography.titleLarge(
                 color: textColor,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0.2,
+                letterSpacing: -0.3,
               ),
             ),
             if (!isGuest && _quickAccess.items.isNotEmpty)
@@ -1752,10 +2269,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 },
                 child: Text(
                   "Edit",
-                  style: TextStyle(
+                  style: AppTypography.label(
+                    size: 12.5,
+                    weight: FontWeight.w600,
                     color: sage,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),

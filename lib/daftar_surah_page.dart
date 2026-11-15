@@ -309,14 +309,10 @@ class _DaftarSurahPageState extends State<DaftarSurahPage> {
                               width: 44,
                               height: 44,
                               decoration: BoxDecoration(
-                                color: isDark
-                                    ? sage.withOpacity(0.12)
-                                    : const Color(0xFFEAF4EE),
+                                color: _settings.containerColor,
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: isDark
-                                      ? Colors.transparent
-                                      : const Color(0xFFD2E5DA),
+                                  color: _settings.containerBorderColor,
                                 ),
                               ),
                               child: Center(

@@ -16,6 +16,7 @@ import 'mushaf_page_view.dart';
 import 'murottal_audio_service.dart';
 import 'murottal_player_view.dart';
 import 'quick_access_service.dart';
+import 'utils/quran_text_helper.dart';
 
 String _cleanAyahText(String text) {
   int end = text.length;
@@ -515,6 +516,7 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                     const SizedBox(height: 16),
 
                     // Switch Terjemahan
+                    // Toggle Terjemahan
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 8),
@@ -542,6 +544,76 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                             activeColor: sageColor,
                             onChanged: (val) async {
                               await settings.setShowTranslation(val);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Toggle Teks Latin
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: surface,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.menu_book_rounded,
+                                  color: sageColor, size: 18),
+                              const SizedBox(width: 10),
+                              Text(
+                                "Tampilkan Teks Latin",
+                                style: TextStyle(
+                                    color: textColor, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                          Switch(
+                            value: settings.showLatin,
+                            activeColor: sageColor,
+                            onChanged: (val) async {
+                              await settings.setShowLatin(val);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Toggle Tajwid Berwarna
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: surface,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.palette_outlined,
+                                  color: sageColor, size: 18),
+                              const SizedBox(width: 10),
+                              Text(
+                                "Tajwid Berwarna",
+                                style: TextStyle(
+                                    color: textColor, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                          Switch(
+                            value: settings.showTajwid,
+                            activeColor: sageColor,
+                            onChanged: (val) async {
+                              await settings.setShowTajwid(val);
                             },
                           ),
                         ],
@@ -959,9 +1031,7 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       CircleAvatar(
-                                        backgroundColor: settings.isDarkMode
-                                            ? surface
-                                            : const Color(0xFFEAF4EE),
+                                        backgroundColor: settings.containerColor,
                                         radius: 18,
                                         child: Text(verseNumber,
                                             style: TextStyle(
@@ -1080,16 +1150,47 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.stretch,
                                       children: [
-                                        Text(
-                                          verse['arab']!,
-                                          textAlign: TextAlign.right,
-                                          style: settings.getArabicStyle(
-                                              fontSize: arabFontSize,
-                                              color: textColor,
-                                              height: 1.9),
-                                        ),
+                                        // 1. Teks Arab (Standar atau Tajwid Berwarna)
+                                        settings.showTajwid
+                                            ? Text.rich(
+                                                TajweedHighlighter.highlight(
+                                                  verse['arab']!,
+                                                  baseStyle: settings.getArabicStyle(
+                                                    fontSize: arabFontSize,
+                                                    color: textColor,
+                                                    height: 1.9,
+                                                  ),
+                                                  context: context,
+                                                ),
+                                                textAlign: TextAlign.right,
+                                              )
+                                            : Text(
+                                                verse['arab']!,
+                                                textAlign: TextAlign.right,
+                                                style: settings.getArabicStyle(
+                                                    fontSize: arabFontSize,
+                                                    color: textColor,
+                                                    height: 1.9),
+                                              ),
+
+                                        // 2. Teks Latin (Transliterasi)
+                                        if (settings.showLatin) ...[
+                                          const SizedBox(height: 10),
+                                          Text(
+                                            QuranTransliterator.toLatin(verse['arab']!),
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              color: sageColor,
+                                              fontStyle: FontStyle.italic,
+                                              fontWeight: FontWeight.w500,
+                                              height: 1.5,
+                                            ),
+                                          ),
+                                        ],
+
+                                        // 3. Terjemahan
                                         if (settings.showTranslation) ...[
-                                          const SizedBox(height: 12),
+                                          const SizedBox(height: 8),
                                           Text(
                                             verse['translation']!,
                                             style: TextStyle(

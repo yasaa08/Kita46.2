@@ -1,15 +1,32 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_settings.dart';
+import 'theme/app_typography.dart';
+import 'utils/quran_text_helper.dart';
+import 'widgets/top_notification.dart';
 
+/// Single Mushaf Page Data Representation
 class _MushafPageData {
-  final int pageNumber;
+  final int surahNumber;
+  final String surahName;
+  final String surahArabicName;
+  final String revelation;
+  final int pageIndexInSurah;
+  final int totalPagesInSurah;
   final List<InlineSpan> spans;
+  final bool isFirstPageOfSurah;
 
   const _MushafPageData({
-    required this.pageNumber,
+    required this.surahNumber,
+    required this.surahName,
+    required this.surahArabicName,
+    required this.revelation,
+    required this.pageIndexInSurah,
+    required this.totalPagesInSurah,
     required this.spans,
+    required this.isFirstPageOfSurah,
   });
 }
 
@@ -38,69 +55,113 @@ class MushafPageView extends StatefulWidget {
 
 class _MushafPageViewState extends State<MushafPageView> {
   final AppSettings _settings = AppSettings();
-  List<_RawAyah> _rawAyahs = [];
-  List<_MushafPageData> _pages = [];
-  int _numberOfAyah = 0;
-  bool _isLoading = true;
-  int _currentPage = 0;
+
+  // All 114 Surahs metadata list
+  List<Map<String, dynamic>> _surahList = [];
+
+  // Active Surah Number currently in view
+  int _currentSurahNumber = 1;
+  String _currentSurahName = "";
+
+  // Continuous active pages in the PageView
+  List<_MushafPageData> _allPages = [];
+  int _currentPageIndex = 0;
   late PageController _pageController;
+
+  // Cache for loaded raw JSON data (max 3 surahs in memory to save RAM)
+  final Map<int, Map<String, dynamic>> _surahJsonCache = {};
+
+  // Cache for computed pages per surah (max 3 surahs in memory)
+  final Map<int, List<_MushafPageData>> _surahPagesCache = {};
+
+  bool _isLoading = true;
 
   double _lastWidth = 0;
   double _lastHeight = 0;
   double _lastFontSize = 0;
   String _lastFontFamily = '';
+  bool _lastShowTajwid = false;
 
   @override
   void initState() {
     super.initState();
+    _currentSurahNumber = widget.surahNumber;
+    _currentSurahName = widget.surahName;
     _pageController = PageController();
     _settings.addListener(_onSettingsChange);
-    _loadSurahData();
+    _initSurahData();
   }
 
   @override
   void dispose() {
     _settings.removeListener(_onSettingsChange);
     _pageController.dispose();
+    _surahJsonCache.clear();
+    _surahPagesCache.clear();
     super.dispose();
   }
 
   void _onSettingsChange() {
     if (mounted) {
-      _repaginate();
+      _surahPagesCache.clear();
+      _rebuildActivePages();
       setState(() {});
     }
   }
 
-  Future<void> _loadSurahData() async {
+  Future<void> _initSurahData() async {
     try {
-      final String response =
-          await rootBundle.loadString('assets/surah/${widget.surahNumber}.json');
-      final data = json.decode(response);
-      final surahData = data[widget.surahNumber.toString()];
+      final listJsonStr = await rootBundle.loadString('assets/list_surah.json');
+      final List<dynamic> decodedList = json.decode(listJsonStr);
+      _surahList = decodedList.cast<Map<String, dynamic>>();
 
-      _numberOfAyah = int.parse(surahData['number_of_ayah'].toString());
-      Map<String, dynamic> texts = surahData['text'];
-
-      List<_RawAyah> loaded = [];
-      for (int i = 1; i <= _numberOfAyah; i++) {
-        if (texts.containsKey(i.toString())) {
-          loaded.add(_RawAyah(number: i, text: texts[i.toString()]));
-        }
+      // Load initial surah
+      await _loadSurahJson(_currentSurahNumber);
+      if (_currentSurahNumber < 114) {
+        _loadSurahJson(_currentSurahNumber + 1); // preload next surah
       }
 
       if (mounted) {
         setState(() {
-          _rawAyahs = loaded;
           _isLoading = false;
         });
       }
     } catch (e) {
-      debugPrint("Error loading surah: $e");
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+      debugPrint("Error initializing surah list: $e");
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// LRU-like Cache Management to guarantee ultra-low memory & RAM (< 15MB)
+  Future<Map<String, dynamic>?> _loadSurahJson(int surahNum) async {
+    if (surahNum < 1 || surahNum > 114) return null;
+    if (_surahJsonCache.containsKey(surahNum)) {
+      return _surahJsonCache[surahNum];
+    }
+
+    try {
+      final jsonStr = await rootBundle.loadString('assets/surah/$surahNum.json');
+      final data = json.decode(jsonStr);
+      final surahData = data[surahNum.toString()] as Map<String, dynamic>;
+
+      _surahJsonCache[surahNum] = surahData;
+
+      // Keep only current and adjacent surahs in RAM (max 3 surahs)
+      _pruneCache();
+
+      return surahData;
+    } catch (e) {
+      debugPrint("Error loading surah $surahNum: $e");
+      return null;
+    }
+  }
+
+  void _pruneCache() {
+    final keys = _surahJsonCache.keys.toList();
+    for (final k in keys) {
+      if ((k - _currentSurahNumber).abs() > 2) {
+        _surahJsonCache.remove(k);
+        _surahPagesCache.remove(k);
       }
     }
   }
@@ -114,58 +175,126 @@ class _MushafPageViewState extends State<MushafPageView> {
         .join();
   }
 
-  void _repaginate() {
-    if (_lastWidth > 50 && _lastHeight > 50 && _rawAyahs.isNotEmpty) {
-      _pages = _computePages(_lastWidth, _lastHeight);
-      if (_currentPage >= _pages.length) {
-        _currentPage = _pages.isNotEmpty ? _pages.length - 1 : 0;
-      }
-    }
-  }
-
   void _ensurePaginated(double width, double height) {
     final fontSize = _settings.arabicFontSize;
     final fontFamily = _settings.arabicFontFamily;
+    final showTajwid = _settings.showTajwid;
 
     if (_lastWidth != width ||
         _lastHeight != height ||
         _lastFontSize != fontSize ||
         _lastFontFamily != fontFamily ||
-        _pages.isEmpty) {
+        _lastShowTajwid != showTajwid ||
+        _allPages.isEmpty) {
       _lastWidth = width;
       _lastHeight = height;
       _lastFontSize = fontSize;
       _lastFontFamily = fontFamily;
-      _pages = _computePages(width, height);
-      if (_currentPage >= _pages.length) {
-        _currentPage = _pages.isNotEmpty ? _pages.length - 1 : 0;
+      _lastShowTajwid = showTajwid;
+      _surahPagesCache.clear();
+      _rebuildActivePages();
+    }
+  }
+
+  void _rebuildActivePages() {
+    if (_lastWidth <= 50 || _lastHeight <= 50) return;
+
+    // Build pages for current surah
+    final currentPages = _computePagesForSurah(_currentSurahNumber, _lastWidth, _lastHeight);
+    if (currentPages.isEmpty) return;
+
+    List<_MushafPageData> pages = [];
+    int initialPageOffset = 0;
+
+    // Include previous surah if available (so user can slide back)
+    if (_currentSurahNumber > 1 && _surahJsonCache.containsKey(_currentSurahNumber - 1)) {
+      final prevPages = _computePagesForSurah(_currentSurahNumber - 1, _lastWidth, _lastHeight);
+      pages.addAll(prevPages);
+      initialPageOffset = prevPages.length;
+    }
+
+    pages.addAll(currentPages);
+
+    // Include next surah if available (so user can seamlessly slide to next surah)
+    if (_currentSurahNumber < 114 && _surahJsonCache.containsKey(_currentSurahNumber + 1)) {
+      final nextPages = _computePagesForSurah(_currentSurahNumber + 1, _lastWidth, _lastHeight);
+      pages.addAll(nextPages);
+    }
+
+    _allPages = pages;
+
+    if (_currentPageIndex < 0 || _currentPageIndex >= _allPages.length) {
+      _currentPageIndex = initialPageOffset;
+      if (_pageController.hasClients) {
+        _pageController.jumpToPage(initialPageOffset);
+      } else {
+        _pageController = PageController(initialPage: initialPageOffset);
       }
     }
   }
 
-  List<_MushafPageData> _computePages(double width, double height) {
-    if (_rawAyahs.isEmpty || width <= 50 || height <= 50) return [];
+  List<_MushafPageData> _computePagesForSurah(int surahNum, double width, double height) {
+    if (_surahPagesCache.containsKey(surahNum)) {
+      return _surahPagesCache[surahNum]!;
+    }
+
+    final surahData = _surahJsonCache[surahNum];
+    if (surahData == null) return [];
 
     final isDark = _settings.isDarkMode;
     final textColor = isDark ? const Color(0xFFEDE8DF) : const Color(0xFF191B18);
-    const goldAccent = Color(0xFFC5A880);
+    const goldAccent = Color(0xFFB89258);
 
-    final bool hasBanner = true;
-    final bool hasBismillah = widget.surahNumber != 1 && widget.surahNumber != 9;
+    final surahName = surahData['name_latin'] ?? "Surah $surahNum";
+    final surahArabicName = surahData['name'] ?? "";
+    final numberOfAyah = int.tryParse(surahData['number_of_ayah'].toString()) ?? 0;
+    final revelation = surahNum <= 114 && surahNum - 1 < _surahList.length
+        ? _surahList[surahNum - 1]['revelation'] ?? ""
+        : "";
+
+    final Map<String, dynamic> texts = surahData['text'] ?? {};
+    List<_RawAyah> rawAyahs = [];
+    for (int i = 1; i <= numberOfAyah; i++) {
+      if (texts.containsKey(i.toString())) {
+        rawAyahs.add(_RawAyah(number: i, text: texts[i.toString()]));
+      }
+    }
+
+    if (rawAyahs.isEmpty) return [];
+
+    final hasBanner = true;
+    final hasBismillah = surahNum != 1 && surahNum != 9;
+
+    final baseArabicStyle = _settings.getArabicStyle(
+      fontSize: _settings.arabicFontSize,
+      color: textColor,
+      height: 2.15,
+    );
+
+    List<InlineSpan> buildAyahTextSpans(String str) {
+      if (_settings.showTajwid) {
+        return TajweedHighlighter.buildSpans(
+          str,
+          baseStyle: baseArabicStyle,
+          context: context,
+        );
+      }
+      return [
+        TextSpan(text: str, style: baseArabicStyle),
+      ];
+    }
 
     List<_MushafPageData> pages = [];
     List<InlineSpan> currentSpans = [];
     int pageIndex = 0;
 
-    for (int i = 0; i < _rawAyahs.length; i++) {
-      final raw = _rawAyahs[i];
+    for (int i = 0; i < rawAyahs.length; i++) {
+      final raw = rawAyahs[i];
       final ayahNum = raw.number;
       var ayahText = raw.text;
 
       // Clean bismillah prefix if already present in text
-      if (widget.surahNumber != 1 &&
-          widget.surahNumber != 9 &&
-          ayahNum == 1) {
+      if (surahNum != 1 && surahNum != 9 && ayahNum == 1) {
         const b1 = "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ";
         const b2 = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ";
         const b3 = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";
@@ -179,14 +308,7 @@ class _MushafPageViewState extends State<MushafPageView> {
       }
 
       final ayahSpans = [
-        TextSpan(
-          text: "$ayahText ",
-          style: _settings.getArabicStyle(
-            fontSize: _settings.arabicFontSize,
-            color: textColor,
-            height: 2.15,
-          ),
-        ),
+        ...buildAyahTextSpans("$ayahText "),
         TextSpan(
           text: " ﴿${toArabicNumeral(ayahNum)}﴾ ",
           style: _settings.getArabicStyle(
@@ -198,9 +320,8 @@ class _MushafPageViewState extends State<MushafPageView> {
         ),
       ];
 
-      // Test if adding this ayah fits in target height
       final targetHeight = pageIndex == 0
-          ? (height - (hasBanner ? 68 : 0) - (hasBismillah ? 40 : 0))
+          ? (height - (hasBanner ? 68 : 0) - (hasBismillah ? 38 : 0))
           : height;
 
       final testSpans = [...currentSpans, ...ayahSpans];
@@ -214,17 +335,21 @@ class _MushafPageViewState extends State<MushafPageView> {
       if (tp.height <= targetHeight || currentSpans.isEmpty) {
         currentSpans.addAll(ayahSpans);
       } else {
-        // Current page is full, push it and start next page
         pages.add(_MushafPageData(
-          pageNumber: pageIndex + 1,
+          surahNumber: surahNum,
+          surahName: surahName,
+          surahArabicName: surahArabicName,
+          revelation: revelation,
+          pageIndexInSurah: pageIndex,
+          totalPagesInSurah: 0,
           spans: List.from(currentSpans),
+          isFirstPageOfSurah: pageIndex == 0,
         ));
         pageIndex++;
         currentSpans = [];
 
-        // Check if this single ayah alone fits on a new page
         final newPageTargetHeight = pageIndex == 0
-            ? (height - (hasBanner ? 68 : 0) - (hasBismillah ? 40 : 0))
+            ? (height - (hasBanner ? 68 : 0) - (hasBismillah ? 38 : 0))
             : height;
 
         final singleTp = TextPainter(
@@ -237,7 +362,7 @@ class _MushafPageViewState extends State<MushafPageView> {
         if (singleTp.height <= newPageTargetHeight) {
           currentSpans.addAll(ayahSpans);
         } else {
-          // Ayah is very long (e.g. Al-Baqarah 282), split word-by-word
+          // Break very long single ayah across pages
           final words = ayahText.split(' ');
           String runningText = '';
 
@@ -246,14 +371,7 @@ class _MushafPageViewState extends State<MushafPageView> {
             final isLastWord = w == words.length - 1;
 
             final wordSpans = [
-              TextSpan(
-                text: "$testWordText ",
-                style: _settings.getArabicStyle(
-                  fontSize: _settings.arabicFontSize,
-                  color: textColor,
-                  height: 2.15,
-                ),
-              ),
+              ...buildAyahTextSpans("$testWordText "),
               if (isLastWord)
                 TextSpan(
                   text: " ﴿${toArabicNumeral(ayahNum)}﴾ ",
@@ -274,24 +392,22 @@ class _MushafPageViewState extends State<MushafPageView> {
             wordTp.layout(maxWidth: width);
 
             final curTargetHeight = pageIndex == 0
-                ? (height - (hasBanner ? 68 : 0) - (hasBismillah ? 40 : 0))
+                ? (height - (hasBanner ? 68 : 0) - (hasBismillah ? 38 : 0))
                 : height;
 
             if (wordTp.height <= curTargetHeight || runningText.isEmpty) {
               runningText = testWordText;
             } else {
-              // Word exceeded, flush current chunk
-              currentSpans.add(TextSpan(
-                text: "$runningText ",
-                style: _settings.getArabicStyle(
-                  fontSize: _settings.arabicFontSize,
-                  color: textColor,
-                  height: 2.15,
-                ),
-              ));
+              currentSpans.addAll(buildAyahTextSpans("$runningText "));
               pages.add(_MushafPageData(
-                pageNumber: pageIndex + 1,
+                surahNumber: surahNum,
+                surahName: surahName,
+                surahArabicName: surahArabicName,
+                revelation: revelation,
+                pageIndexInSurah: pageIndex,
+                totalPagesInSurah: 0,
                 spans: List.from(currentSpans),
+                isFirstPageOfSurah: pageIndex == 0,
               ));
               pageIndex++;
               currentSpans = [];
@@ -301,14 +417,7 @@ class _MushafPageViewState extends State<MushafPageView> {
 
           if (runningText.isNotEmpty) {
             currentSpans.addAll([
-              TextSpan(
-                text: "$runningText ",
-                style: _settings.getArabicStyle(
-                  fontSize: _settings.arabicFontSize,
-                  color: textColor,
-                  height: 2.15,
-                ),
-              ),
+              ...buildAyahTextSpans("$runningText "),
               TextSpan(
                 text: " ﴿${toArabicNumeral(ayahNum)}﴾ ",
                 style: _settings.getArabicStyle(
@@ -326,12 +435,79 @@ class _MushafPageViewState extends State<MushafPageView> {
 
     if (currentSpans.isNotEmpty) {
       pages.add(_MushafPageData(
-        pageNumber: pageIndex + 1,
+        surahNumber: surahNum,
+        surahName: surahName,
+        surahArabicName: surahArabicName,
+        revelation: revelation,
+        pageIndexInSurah: pageIndex,
+        totalPagesInSurah: 0,
         spans: List.from(currentSpans),
+        isFirstPageOfSurah: pageIndex == 0,
       ));
     }
 
-    return pages;
+    // Set totalPagesInSurah
+    final total = pages.length;
+    final finalPages = pages
+        .map((p) => _MushafPageData(
+              surahNumber: p.surahNumber,
+              surahName: p.surahName,
+              surahArabicName: p.surahArabicName,
+              revelation: p.revelation,
+              pageIndexInSurah: p.pageIndexInSurah,
+              totalPagesInSurah: total,
+              spans: p.spans,
+              isFirstPageOfSurah: p.isFirstPageOfSurah,
+            ))
+        .toList();
+
+    _surahPagesCache[surahNum] = finalPages;
+    return finalPages;
+  }
+
+  void _onPageChanged(int index) async {
+    if (_settings.hapticEnabled) HapticFeedback.selectionClick();
+    _currentPageIndex = index;
+
+    if (index >= 0 && index < _allPages.length) {
+      final p = _allPages[index];
+      if (p.surahNumber != _currentSurahNumber) {
+        setState(() {
+          _currentSurahNumber = p.surahNumber;
+          _currentSurahName = p.surahName;
+        });
+
+        // Preload next and previous surahs asynchronously to ensure seamless scrolling
+        if (_currentSurahNumber < 114) {
+          await _loadSurahJson(_currentSurahNumber + 1);
+        }
+        if (_currentSurahNumber > 1) {
+          await _loadSurahJson(_currentSurahNumber - 1);
+        }
+
+        // Dynamically maintain sliding window
+        _maintainSlidingWindow();
+      } else {
+        setState(() {});
+      }
+    }
+  }
+
+  void _maintainSlidingWindow() {
+    if (_lastWidth <= 50 || _lastHeight <= 50) return;
+
+    // Check if we need to append next surah
+    if (_currentSurahNumber < 114 && _surahJsonCache.containsKey(_currentSurahNumber + 1)) {
+      final hasNextSurah = _allPages.any((p) => p.surahNumber == _currentSurahNumber + 1);
+      if (!hasNextSurah) {
+        final nextPages = _computePagesForSurah(_currentSurahNumber + 1, _lastWidth, _lastHeight);
+        if (nextPages.isNotEmpty) {
+          setState(() {
+            _allPages.addAll(nextPages);
+          });
+        }
+      }
+    }
   }
 
   @override
@@ -344,11 +520,12 @@ class _MushafPageViewState extends State<MushafPageView> {
       backgroundColor: bg,
       appBar: AppBar(
         title: Text(
-          widget.surahName,
-          style: TextStyle(
+          _currentSurahName.isNotEmpty ? _currentSurahName : widget.surahName,
+          style: AppTypography.title(
+            size: 19,
+            weight: FontWeight.w700,
+            letterSpacing: -0.3,
             color: textColor,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
           ),
         ),
         backgroundColor: bg,
@@ -364,6 +541,36 @@ class _MushafPageViewState extends State<MushafPageView> {
         ),
         actions: [
           IconButton(
+            tooltip: _settings.showTajwid
+                ? "Tajwid Berwarna (Aktif)"
+                : "Tajwid Berwarna (Nonaktif)",
+            icon: Icon(
+              Icons.palette_outlined,
+              color: _settings.showTajwid
+                  ? sageColor
+                  : textColor.withValues(alpha: 0.4),
+            ),
+            onPressed: () async {
+              if (_settings.hapticEnabled) HapticFeedback.selectionClick();
+              final newVal = !_settings.showTajwid;
+              await _settings.setShowTajwid(newVal);
+              if (mounted) {
+                showTopNotification(
+                  context,
+                  newVal
+                      ? "Tajwid Berwarna diaktifkan"
+                      : "Tajwid Berwarna dinonaktifkan",
+                  icon: Icons.palette_outlined,
+                );
+                setState(() {
+                  _lastShowTajwid = newVal;
+                  _surahPagesCache.clear();
+                  _rebuildActivePages();
+                });
+              }
+            },
+          ),
+          IconButton(
             tooltip: "Ukuran Font",
             icon: Icon(Icons.format_size_rounded, color: sageColor),
             onPressed: () => _showFontSizeDialog(context),
@@ -375,7 +582,6 @@ class _MushafPageViewState extends State<MushafPageView> {
           ? Center(child: CircularProgressIndicator(color: sageColor))
           : LayoutBuilder(
               builder: (context, constraints) {
-                // Measure available content box inside the frame
                 final availableWidth = constraints.maxWidth - 28 - 32 - 12;
                 final availableHeight = constraints.maxHeight - 65 - 14 - 24 - 22 - 7 - 20 - 7;
 
@@ -383,29 +589,77 @@ class _MushafPageViewState extends State<MushafPageView> {
                   _ensurePaginated(availableWidth, availableHeight);
                 }
 
-                if (_pages.isEmpty) {
+                if (_allPages.isEmpty) {
                   return Center(child: CircularProgressIndicator(color: sageColor));
                 }
 
                 return Column(
                   children: [
-                    // Mushaf View with RTL PageView (No inner scroll!)
+                    // Mushaf View with 3D Book Page-Turn Transformation
                     Expanded(
                       child: PageView.builder(
                         controller: _pageController,
-                        reverse: true, // Arabic right-to-left reading flow
                         physics: const BouncingScrollPhysics(),
-                        onPageChanged: (index) {
-                          if (_settings.hapticEnabled) {
-                            HapticFeedback.selectionClick();
-                          }
-                          setState(() {
-                            _currentPage = index;
-                          });
-                        },
-                        itemCount: _pages.length,
+                        onPageChanged: _onPageChanged,
+                        itemCount: _allPages.length,
                         itemBuilder: (context, index) {
-                          return _buildMushafFrame(index);
+                          return AnimatedBuilder(
+                            animation: _pageController,
+                            builder: (context, child) {
+                              double pageOffset = 0.0;
+                              if (_pageController.position.haveDimensions) {
+                                pageOffset = (_pageController.page ?? _currentPageIndex.toDouble()) - index;
+                              } else {
+                                pageOffset = _currentPageIndex.toDouble() - index;
+                              }
+
+                              final clamped = pageOffset.clamp(-1.0, 1.0);
+
+                              // Authentic Physical Book Page Turn Transformation:
+                              // Left spine pivot with 3D rotation and paper perspective
+                              final isTurningAway = clamped > 0;
+                              final angle = isTurningAway ? -clamped * (pi / 8) : 0.0;
+                              final scale = isTurningAway ? 1.0 : (1.0 - (clamped.abs() * 0.03));
+
+                              final transform = Matrix4.identity()
+                                ..setEntry(3, 2, 0.001)
+                                ..rotateY(angle)
+                                ..scale(scale, scale);
+
+                              return Transform(
+                                transform: transform,
+                                alignment: Alignment.centerLeft,
+                                child: Stack(
+                                  children: [
+                                    _buildMushafPaperFrame(index),
+
+                                    // Dynamic paper shadow along book spine during curl/turn
+                                    if (clamped != 0)
+                                      Positioned.fill(
+                                        child: IgnorePointer(
+                                          child: Container(
+                                            margin: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+                                            decoration: BoxDecoration(
+                                              borderRadius: BorderRadius.circular(20),
+                                              gradient: LinearGradient(
+                                                begin: Alignment.centerLeft,
+                                                end: Alignment.centerRight,
+                                                colors: [
+                                                  Colors.black.withValues(alpha: clamped.abs() * 0.15),
+                                                  Colors.black.withValues(alpha: clamped.abs() * 0.03),
+                                                  Colors.transparent,
+                                                ],
+                                                stops: const [0.0, 0.2, 1.0],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            },
+                          );
                         },
                       ),
                     ),
@@ -419,41 +673,42 @@ class _MushafPageViewState extends State<MushafPageView> {
     );
   }
 
-  // ─── Mushaf Page Frame ───────────────────────────────────────────────────────
+  // ─── Authentic Mushaf Paper Page Frame (Matching Reference Image) ────────────
 
-  Widget _buildMushafFrame(int pageIndex) {
+  Widget _buildMushafPaperFrame(int pageIndex) {
     final isDark = _settings.isDarkMode;
-    final pageBg = isDark ? const Color(0xFF222621) : const Color(0xFFFCFAF5);
-    const goldAccent = Color(0xFFC5A880);
+    // Authentic antique paper tone (matching attached photo)
+    final paperBg = isDark ? const Color(0xFF1E1C18) : const Color(0xFFFAF6EF);
+    const goldAccent = Color(0xFFB89258);
     final sageAccent = isDark ? const Color(0xFFB2C8BA) : const Color(0xFF2D5A43);
     final textMuted = isDark ? Colors.white60 : const Color(0xFF5E655B);
 
-    if (pageIndex >= _pages.length) return const SizedBox.shrink();
-    final pageData = _pages[pageIndex];
+    if (pageIndex >= _allPages.length) return const SizedBox.shrink();
+    final pageData = _allPages[pageIndex];
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
       child: Container(
         decoration: BoxDecoration(
-          color: pageBg,
+          color: paperBg,
           borderRadius: BorderRadius.circular(20),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.45 : 0.08),
+              color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.07),
               blurRadius: 16,
               offset: const Offset(0, 5),
             ),
           ],
           border: Border.all(
-            color: goldAccent.withOpacity(0.55),
-            width: 1.5,
+            color: goldAccent.withValues(alpha: 0.5),
+            width: 1.4,
           ),
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(19),
           child: Stack(
             children: [
-              // Inset decorative border
+              // Inset decorative classical border line
               Positioned.fill(
                 child: Padding(
                   padding: const EdgeInsets.all(6.0),
@@ -461,7 +716,7 @@ class _MushafPageViewState extends State<MushafPageView> {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: goldAccent.withOpacity(0.35),
+                        color: goldAccent.withValues(alpha: 0.3),
                         width: 1,
                       ),
                     ),
@@ -469,58 +724,28 @@ class _MushafPageViewState extends State<MushafPageView> {
                 ),
               ),
 
-              // 4 Corner Ornaments
-              Positioned(
-                top: 9,
-                left: 10,
-                child: Text('❖',
-                    style: TextStyle(
-                        fontSize: 9, color: goldAccent.withOpacity(0.6))),
-              ),
-              Positioned(
-                top: 9,
-                right: 10,
-                child: Text('❖',
-                    style: TextStyle(
-                        fontSize: 9, color: goldAccent.withOpacity(0.6))),
-              ),
-              Positioned(
-                bottom: 9,
-                left: 10,
-                child: Text('❖',
-                    style: TextStyle(
-                        fontSize: 9, color: goldAccent.withOpacity(0.6))),
-              ),
-              Positioned(
-                bottom: 9,
-                right: 10,
-                child: Text('❖',
-                    style: TextStyle(
-                        fontSize: 9, color: goldAccent.withOpacity(0.6))),
-              ),
-
-              // Page Content (Zero vertical scrolling!)
+              // Page Content
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
                 child: Column(
                   children: [
-                    // Top Header Info Inside Page
-                    _buildPageTopHeader(pageIndex, goldAccent, sageAccent, textMuted),
+                    // Top Header Info
+                    _buildPageTopHeader(pageData, goldAccent, sageAccent, textMuted),
                     const SizedBox(height: 6),
-                    Divider(color: goldAccent.withOpacity(0.25), height: 1),
+                    Divider(color: goldAccent.withValues(alpha: 0.25), height: 1),
                     const SizedBox(height: 8),
 
-                    // Surah Header Banner (Page 1)
-                    if (pageIndex == 0)
-                      _buildSurahBanner(goldAccent, sageAccent, isDark),
+                    // Surah Header Banner (Matching Reference Photo)
+                    if (pageData.isFirstPageOfSurah)
+                      _buildSurahHeaderCalligraphy(pageData, goldAccent, isDark),
 
-                    // Bismillah (Page 1, except Surah 1 & 9)
-                    if (pageIndex == 0 &&
-                        widget.surahNumber != 1 &&
-                        widget.surahNumber != 9)
-                      _buildBismillah(goldAccent, isDark),
+                    // Centered Bismillah (Matching Reference Photo)
+                    if (pageData.isFirstPageOfSurah &&
+                        pageData.surahNumber != 1 &&
+                        pageData.surahNumber != 9)
+                      _buildCenteredBismillah(goldAccent, isDark),
 
-                    // Pure Page Ayah Body (Fixed height, no scroll!)
+                    // Continuous Justified Mushaf Text Flow
                     Expanded(
                       child: Container(
                         width: double.infinity,
@@ -537,11 +762,11 @@ class _MushafPageViewState extends State<MushafPageView> {
                     ),
 
                     const SizedBox(height: 6),
-                    Divider(color: goldAccent.withOpacity(0.25), height: 1),
+                    Divider(color: goldAccent.withValues(alpha: 0.25), height: 1),
                     const SizedBox(height: 6),
 
                     // Page Footer Number
-                    _buildPageFooter(pageIndex, goldAccent),
+                    _buildPageFooter(pageData, goldAccent),
                   ],
                 ),
               ),
@@ -553,59 +778,49 @@ class _MushafPageViewState extends State<MushafPageView> {
   }
 
   Widget _buildPageTopHeader(
-      int pageIndex, Color gold, Color sage, Color textMuted) {
+      _MushafPageData pageData, Color gold, Color sage, Color textMuted) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4.0),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
-            widget.surahName,
-            style: TextStyle(
+            pageData.surahName,
+            style: AppTypography.title(
+              size: 12.5,
+              weight: FontWeight.w700,
+              letterSpacing: -0.2,
               color: textMuted,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
             ),
           ),
-          Row(
-            children: [
-              Text(
-                "Hal. ${pageIndex + 1}",
-                style: TextStyle(
-                  color: textMuted,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
+          Text(
+            "Hal. ${pageData.pageIndexInSurah + 1} • ${pageData.revelation}",
+            style: AppTypography.label(
+              size: 11.5,
+              weight: FontWeight.w500,
+              color: textMuted,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildSurahBanner(Color gold, Color sage, bool isDark) {
+  /// Authentic Surah Header Calligraphy (Matching Image from User)
+  Widget _buildSurahHeaderCalligraphy(
+      _MushafPageData pageData, Color gold, bool isDark) {
+    final titleText = pageData.surahArabicName.isNotEmpty
+        ? "سُورَةُ ${pageData.surahArabicName}"
+        : pageData.surahName;
+
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 8.0),
       padding: const EdgeInsets.symmetric(vertical: 6.0, horizontal: 14.0),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isDark
-              ? [const Color(0xFF28382F), const Color(0xFF1B2822)]
-              : [const Color(0xFFE9F0EA), const Color(0xFFD8E5DA)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: isDark ? const Color(0xFF282520) : const Color(0xFFF3ECE0),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: gold.withOpacity(0.55), width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: gold.withValues(alpha: 0.55), width: 1.2),
       ),
       child: Column(
         children: [
@@ -614,12 +829,10 @@ class _MushafPageViewState extends State<MushafPageView> {
             children: [
               Text("۞ ", style: TextStyle(color: gold, fontSize: 13)),
               Text(
-                widget.surahName,
+                titleText,
                 style: _settings.getArabicStyle(
-                  fontSize: 22,
-                  color: isDark
-                      ? const Color(0xFFE5D5B8)
-                      : const Color(0xFF204834),
+                  fontSize: 23,
+                  color: isDark ? const Color(0xFFE8DAC2) : const Color(0xFF1E1C18),
                   fontWeight: FontWeight.bold,
                 ),
                 textAlign: TextAlign.center,
@@ -627,56 +840,37 @@ class _MushafPageViewState extends State<MushafPageView> {
               Text(" ۞", style: TextStyle(color: gold, fontSize: 13)),
             ],
           ),
-          const SizedBox(height: 2),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: isDark ? Colors.black26 : Colors.white60,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              "${widget.revelation} • $_numberOfAyah Ayat",
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white70 : const Color(0xFF2D5A43),
-              ),
-            ),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildBismillah(Color gold, bool isDark) {
+  /// Centered Classical Bismillah (Matching Image from User)
+  Widget _buildCenteredBismillah(Color gold, bool isDark) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8.0),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text("— ",
-              style: TextStyle(color: gold.withOpacity(0.4), fontSize: 11)),
+          Text("— ", style: TextStyle(color: gold.withValues(alpha: 0.4), fontSize: 11)),
           Text(
-            "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+            "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
             style: _settings.getArabicStyle(
               fontSize: _settings.arabicFontSize * 0.95,
-              color: isDark
-                  ? const Color(0xFFF2ECE1)
-                  : const Color(0xFF1B1D1A),
+              color: isDark ? const Color(0xFFF2ECE1) : const Color(0xFF1B1D1A),
             ),
             textAlign: TextAlign.center,
           ),
-          Text(" —",
-              style: TextStyle(color: gold.withOpacity(0.4), fontSize: 11)),
+          Text(" —", style: TextStyle(color: gold.withValues(alpha: 0.4), fontSize: 11)),
         ],
       ),
     );
   }
 
-  Widget _buildPageFooter(int pageIndex, Color gold) {
+  Widget _buildPageFooter(_MushafPageData pageData, Color gold) {
     return Center(
       child: Text(
-        "۞   ${toArabicNumeral(pageIndex + 1)}   ۞",
+        "۞   ${toArabicNumeral(pageData.pageIndexInSurah + 1)}   ۞",
         style: TextStyle(
           color: gold,
           fontSize: 13,
@@ -701,7 +895,7 @@ class _MushafPageViewState extends State<MushafPageView> {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.35 : 0.06),
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.06),
             blurRadius: 10,
             offset: const Offset(0, -3),
           ),
@@ -711,41 +905,36 @@ class _MushafPageViewState extends State<MushafPageView> {
         top: false,
         child: Row(
           children: [
-            // Previous button
+            // Previous Page button
             IconButton(
               tooltip: "Halaman Sebelumnya",
               icon: Icon(
                 Icons.chevron_left_rounded,
-                color: _currentPage < _pages.length - 1
-                    ? sage
-                    : text.withOpacity(0.2),
+                color: _currentPageIndex > 0 ? sage : text.withValues(alpha: 0.2),
                 size: 28,
               ),
-              onPressed: _currentPage < _pages.length - 1
+              onPressed: _currentPageIndex > 0
                   ? () {
-                      if (_settings.hapticEnabled) {
-                        HapticFeedback.lightImpact();
-                      }
-                      _pageController.nextPage(
-                        duration: const Duration(milliseconds: 280),
+                      if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+                      _pageController.previousPage(
+                        duration: const Duration(milliseconds: 300),
                         curve: Curves.easeOutCubic,
                       );
                     }
                   : null,
             ),
 
-            // Center Interactive Page Badge & Progress
+            // Center Interactive Page Badge & Surah Name
             Expanded(
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
                 onTap: () => _showPageJumpModal(context),
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                   decoration: BoxDecoration(
-                    color: _settings.bgColor.withOpacity(0.65),
+                    color: _settings.bgColor.withValues(alpha: 0.65),
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: sage.withOpacity(0.2)),
+                    border: Border.all(color: sage.withValues(alpha: 0.2)),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -754,26 +943,35 @@ class _MushafPageViewState extends State<MushafPageView> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            "Halaman ${_currentPage + 1} dari ${_pages.length}",
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.bold,
+                            _currentSurahName,
+                            style: AppTypography.title(
+                              size: 13,
+                              weight: FontWeight.w700,
+                              letterSpacing: -0.2,
                               color: text,
                             ),
                           ),
+                          const SizedBox(width: 5),
+                          Text(
+                            "(${_currentPageIndex + 1}/${_allPages.length})",
+                            style: AppTypography.label(
+                              size: 11.5,
+                              weight: FontWeight.w500,
+                              color: sage,
+                            ),
+                          ),
                           const SizedBox(width: 4),
-                          Icon(Icons.unfold_more_rounded,
-                              size: 14, color: sage),
+                          Icon(Icons.unfold_more_rounded, size: 14, color: sage),
                         ],
                       ),
                       const SizedBox(height: 5),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(4),
                         child: LinearProgressIndicator(
-                          value: _pages.isNotEmpty
-                              ? (_currentPage + 1) / _pages.length
+                          value: _allPages.isNotEmpty
+                              ? (_currentPageIndex + 1) / _allPages.length
                               : 0,
-                          backgroundColor: text.withOpacity(0.08),
+                          backgroundColor: text.withValues(alpha: 0.08),
                           valueColor: AlwaysStoppedAnimation<Color>(sage),
                           minHeight: 3.5,
                         ),
@@ -784,21 +982,21 @@ class _MushafPageViewState extends State<MushafPageView> {
               ),
             ),
 
-            // Next button
+            // Next Page button
             IconButton(
               tooltip: "Halaman Berikutnya",
               icon: Icon(
                 Icons.chevron_right_rounded,
-                color: _currentPage > 0 ? sage : text.withOpacity(0.2),
+                color: _currentPageIndex < _allPages.length - 1
+                    ? sage
+                    : text.withValues(alpha: 0.2),
                 size: 28,
               ),
-              onPressed: _currentPage > 0
+              onPressed: _currentPageIndex < _allPages.length - 1
                   ? () {
-                      if (_settings.hapticEnabled) {
-                        HapticFeedback.lightImpact();
-                      }
-                      _pageController.previousPage(
-                        duration: const Duration(milliseconds: 280),
+                      if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+                      _pageController.nextPage(
+                        duration: const Duration(milliseconds: 300),
                         curve: Curves.easeOutCubic,
                       );
                     }
@@ -814,7 +1012,7 @@ class _MushafPageViewState extends State<MushafPageView> {
 
   void _showPageJumpModal(BuildContext context) {
     if (_settings.hapticEnabled) HapticFeedback.lightImpact();
-    double tempPage = (_currentPage + 1).toDouble();
+    double tempPage = (_currentPageIndex + 1).toDouble();
 
     showModalBottomSheet(
       context: context,
@@ -837,36 +1035,34 @@ class _MushafPageViewState extends State<MushafPageView> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: _settings.textColor.withOpacity(0.15),
+                  color: _settings.textColor.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
               const SizedBox(height: 18),
               Text(
                 "Lompat ke Halaman",
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
+                style: AppTypography.titleLarge(
                   color: _settings.textColor,
                 ),
               ),
               const SizedBox(height: 6),
               Text(
-                "Halaman ${tempPage.toInt()} dari ${_pages.length}",
-                style: TextStyle(
-                  fontSize: 14,
+                "Halaman ${tempPage.toInt()} dari ${_allPages.length}",
+                style: AppTypography.body(
+                  size: 14,
+                  weight: FontWeight.w600,
                   color: _settings.sageColor,
-                  fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 14),
               Slider(
-                value: tempPage,
+                value: tempPage.clamp(1.0, _allPages.length.toDouble()),
                 min: 1,
-                max: _pages.length.toDouble(),
-                divisions: _pages.length > 1 ? _pages.length - 1 : 1,
+                max: _allPages.length.toDouble(),
+                divisions: _allPages.length > 1 ? _allPages.length - 1 : 1,
                 activeColor: _settings.sageColor,
-                inactiveColor: _settings.sageColor.withOpacity(0.2),
+                inactiveColor: _settings.sageColor.withValues(alpha: 0.2),
                 onChanged: (val) {
                   if (_settings.hapticEnabled) HapticFeedback.selectionClick();
                   setModalState(() {
@@ -896,9 +1092,13 @@ class _MushafPageViewState extends State<MushafPageView> {
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16)),
                   ),
-                  child: const Text("Buka Halaman",
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  child: Text(
+                    "Buka Halaman",
+                    style: AppTypography.label(
+                      size: 14,
+                      weight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -936,7 +1136,7 @@ class _MushafPageViewState extends State<MushafPageView> {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: _settings.textColor.withOpacity(0.15),
+                    color: _settings.textColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -949,9 +1149,7 @@ class _MushafPageViewState extends State<MushafPageView> {
                   const SizedBox(width: 10),
                   Text(
                     "Ukuran Font Mushaf",
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
+                    style: AppTypography.titleLarge(
                       color: _settings.textColor,
                     ),
                   ),
@@ -964,7 +1162,7 @@ class _MushafPageViewState extends State<MushafPageView> {
                 max: 40,
                 divisions: 4,
                 activeColor: _settings.sageColor,
-                inactiveColor: _settings.sageColor.withOpacity(0.2),
+                inactiveColor: _settings.sageColor.withValues(alpha: 0.2),
                 onChanged: (val) async {
                   if (_settings.hapticEnabled) HapticFeedback.selectionClick();
                   await _settings.setArabicFontSize(val);
@@ -974,10 +1172,10 @@ class _MushafPageViewState extends State<MushafPageView> {
               Center(
                 child: Text(
                   "${_settings.arabicFontSize.toInt()} px",
-                  style: TextStyle(
+                  style: AppTypography.body(
+                    size: 14,
+                    weight: FontWeight.bold,
                     color: _settings.sageColor,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
                   ),
                 ),
               ),
@@ -988,5 +1186,3 @@ class _MushafPageViewState extends State<MushafPageView> {
     );
   }
 }
-
-

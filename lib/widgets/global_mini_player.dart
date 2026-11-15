@@ -51,14 +51,18 @@ class _GlobalMiniPlayerState extends State<GlobalMiniPlayer> {
   @override
   Widget build(BuildContext context) {
     final audioService = MurottalAudioService();
-    final settings = AppSettings();
-    final isDark = settings.isDarkMode;
-    final sageColor = settings.sageColor;
-    final textColor = settings.textColor;
+    final settings = AppSettings.instance;
 
     return AnimatedBuilder(
-      animation: audioService,
+      animation: Listenable.merge([audioService, settings]),
       builder: (context, _) {
+        final isDark = settings.isDarkMode;
+        final sageColor = settings.sageColor;
+        final textColor = settings.textColor;
+        final surfaceColor = settings.surfaceColor;
+        final bgColor = settings.bgColor;
+        final containerBorder = settings.containerBorderColor;
+
         final isAudioActive = audioService.currentSurahNumber > 0;
         final isFullPlayerOpen = audioService.isFullPlayerOpen;
 
@@ -113,13 +117,13 @@ class _GlobalMiniPlayerState extends State<GlobalMiniPlayer> {
                     borderRadius: BorderRadius.circular(34),
                     gradient: LinearGradient(
                       colors: isDark
-                          ? const [
-                              Color(0xFF2C332A),
-                              Color(0xFF1B1E1A),
+                          ? [
+                              surfaceColor,
+                              bgColor,
                             ]
-                          : const [
+                          : [
                               Colors.white,
-                              Color(0xFFF7F8F4),
+                              surfaceColor,
                             ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -127,7 +131,7 @@ class _GlobalMiniPlayerState extends State<GlobalMiniPlayer> {
                     border: Border.all(
                       color: isDark
                           ? sageColor.withOpacity(0.4)
-                          : const Color(0xFFE2E0D8),
+                          : containerBorder,
                       width: 1.2,
                     ),
                     boxShadow: [
@@ -206,7 +210,7 @@ class _GlobalMiniPlayerState extends State<GlobalMiniPlayer> {
                                       style: TextStyle(
                                         color: isDark
                                             ? sageColor.withOpacity(0.95)
-                                            : const Color(0xFF4A5F50),
+                                            : sageColor,
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -275,7 +279,7 @@ class _GlobalMiniPlayerState extends State<GlobalMiniPlayer> {
                             child: LinearProgressIndicator(
                               value: progress,
                               backgroundColor: isDark
-                                  ? Colors.white.withValues(alpha: 0.12)
+                                  ? Colors.white.withOpacity(0.12)
                                   : const Color(0xFFE8E7E0),
                               valueColor: AlwaysStoppedAnimation<Color>(sageColor),
                               minHeight: 2.5,

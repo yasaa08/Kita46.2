@@ -30,6 +30,7 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
 
   int get _prId => widget.doaData['id'] ?? 0;
   bool get _isPr9 => _prId == 9;
+  bool get _isPr12 => _prId == 12;
   bool get _isPr13 => _prId == 13;
 
   late AnimationController _checkAnimCtrl;
@@ -50,7 +51,7 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
     super.initState();
     _settings.addListener(_onSettingsChange);
     _counter = widget.initialCount ?? 0;
-    _maxCount = _isPr9 ? 3 : 100;
+    _maxCount = _isPr9 ? 3 : (_isPr12 ? 400 : 100);
 
     _checkAnimCtrl = AnimationController(
       vsync: this,
@@ -490,7 +491,7 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
                   )
                 else if (_isCompleted)
                   Text(
-                    "Target 100 dzikir hari ini selesai",
+                    "Target $_maxCount dzikir hari ini selesai",
                     style: TextStyle(
                       color: sageColor,
                       fontSize: 13,
@@ -499,7 +500,7 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
                   )
                 else
                   Text(
-                    "Tap untuk menghitung • Target: 100",
+                    "Tap untuk menghitung • Target: $_maxCount",
                     style: TextStyle(color: text.withOpacity(0.45), fontSize: 12),
                   ),
                 const SizedBox(height: 16),
@@ -605,8 +606,8 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
                                   else
                                     Text(
                                       _isCompleted
-                                          ? '/ 100 • Selesai'
-                                          : '/ 100',
+                                          ? '/ $_maxCount • Selesai'
+                                          : '/ $_maxCount',
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: _isCompleted

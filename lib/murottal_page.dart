@@ -329,7 +329,7 @@ class _MurottalPageState extends State<MurottalPage> {
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: isCurrent
-            ? (isDark ? surfaceColor : const Color(0xFFEAF5EE))
+            ? (isDark ? surfaceColor : _settings.containerColor)
             : surfaceColor,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
@@ -381,7 +381,7 @@ class _MurottalPageState extends State<MurottalPage> {
                     border: Border.all(
                       color: isCurrent
                           ? Colors.transparent
-                          : (isDark ? sageColor.withOpacity(0.25) : const Color(0xFFD6E4DB)),
+                          : _settings.containerBorderColor,
                     ),
                   ),
                   child: Center(

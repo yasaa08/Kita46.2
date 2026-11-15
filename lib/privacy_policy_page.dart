@@ -32,6 +32,11 @@ class PrivacyPolicyPage extends StatelessWidget {
       body: "Kami tidak mengumpulkan data pribadi (seperti nama, email, nomor telepon) ke server eksternal kami. Data yang Anda masukkan (seperti nama profil, riwayat ibadah, dan pengaturan) disimpan secara lokal di perangkat Anda (LocalStorage).",
     ),
     _PrivacySection(
+      number: "3",
+      title: "Akses & Privasi Lokasi (Jadwal Sholat)",
+      body: "Aplikasi Kita46.2 meminta akses izin lokasi perangkat (GPS / Jaringan) secara opsional hanya untuk mendeteksi posisi geografis Anda guna menghitung jadwal sholat dan arah kiblat yang akurat secara langsung di perangkat Anda. Data koordinat maupun nama kota Anda tidak pernah diunggah, disimpan di server eksternal, ataupun dibagikan kepada pihak ketiga mana pun. Anda tetap dapat memilih kota secara manual tanpa harus mengaktifkan izin lokasi.",
+    ),
+    _PrivacySection(
       number: "4",
       title: "Penyimpanan Data",
       body: "Semua data preferensi pengguna, catatan ibadah harian, riwayat zakat, dan penanda Al-Qur'an disimpan di memori internal perangkat Anda. Jika Anda menghapus aplikasi atau membersihkan data (Clear Data), informasi tersebut akan hilang dan tidak dapat dipulihkan oleh kami karena kami tidak memiliki salinan di server cloud.",

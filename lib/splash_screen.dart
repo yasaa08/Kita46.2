@@ -1,9 +1,10 @@
 // lib/splash_screen.dart
 
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:lottie/lottie.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'app_settings.dart';
 import 'main.dart';
 import 'login_page.dart';
 
@@ -14,29 +15,23 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _lottieController;
+class _SplashScreenState extends State<SplashScreen> {
   bool _hasNavigated = false;
-  bool _isLoaded = false;
+  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    // Tidak menggunakan immersive mode agar tidak ada "jump"/perubahan layout
-    // saat pindah ke Home Screen.
-
-    _lottieController = AnimationController(vsync: this);
-    _lottieController.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _navigateToNextScreen();
-      }
+    // Ultra-snappy, clean logo-only splash (~700ms)
+    _timer = Timer(const Duration(milliseconds: 700), () {
+      _navigateToNextScreen();
     });
   }
 
   void _navigateToNextScreen() {
     if (_hasNavigated || !mounted) return;
     _hasNavigated = true;
+    _timer?.cancel();
 
     final currentUser = FirebaseAuth.instance.currentUser;
     final Widget targetPage =
@@ -45,13 +40,12 @@ class _SplashScreenState extends State<SplashScreen>
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
         pageBuilder: (_, __, ___) => targetPage,
-        transitionDuration: const Duration(milliseconds: 600),
+        transitionDuration: const Duration(milliseconds: 300),
         transitionsBuilder: (_, animation, __, child) {
-          // Transisi fade mulus
           return FadeTransition(
             opacity: CurvedAnimation(
               parent: animation,
-              curve: Curves.easeInOut,
+              curve: Curves.easeOut,
             ),
             child: child,
           );
@@ -62,45 +56,37 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   void dispose() {
-    _lottieController.dispose();
+    _timer?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    const bgColor = Color(0xFF1A1C19);
+    final settings = AppSettings.instance;
+    final bgColor = settings.bgColor;
 
     return Scaffold(
       backgroundColor: bgColor,
-      // SafeArea ditiadakan agar background full cover layar
-      body: Center(
-        child: ColorFiltered(
-          colorFilter: const ColorFilter.mode(
-            Color(0xFFB2C8BA),
-            BlendMode.srcIn,
-          ),
-          child: Lottie.asset(
-            'assets/lottie_splash/bismillah.json',
-            controller: _lottieController,
-            onLoaded: (composition) {
-              setState(() => _isLoaded = true);
-              _lottieController
-                ..duration = composition.duration
-                ..forward();
-            },
-            width: 280,
-            height: 280,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _navigateToNextScreen,
+        child: Center(
+          // Clean, minimal, icon-only splash (Android 16 style)
+          child: Image.asset(
+            'assets/images/kita462logo.png',
+            width: 108,
+            height: 108,
             fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) {
-              debugPrint('Lottie error: $error');
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                _navigateToNextScreen();
-              });
-              return const SizedBox.shrink();
-            },
-          ),
-        ).animate(target: _isLoaded ? 1 : 0).fadeIn(duration: 400.ms),
-        // Fade in perlahan agar tidak kaku saat pertama kali muncul
+          )
+              .animate()
+              .scale(
+                begin: const Offset(0.9, 0.9),
+                end: const Offset(1.0, 1.0),
+                duration: 400.ms,
+                curve: Curves.easeOutBack,
+              )
+              .fadeIn(duration: 350.ms),
+        ),
       ),
     );
   }

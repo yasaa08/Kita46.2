@@ -10,6 +10,7 @@ import 'main.dart';
 import 'download_management_page.dart';
 import 'murottal_audio_service.dart';
 import 'prayer_notification_service.dart';
+import 'theme_color_page.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -931,8 +932,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
           const SizedBox(height: 24),
 
-          // ── Terjemahan ─────────────────────────────────────────────────
-          _sectionTitle("Terjemahan", textColor),
+          // ── Konfigurasi Al-Qur'an ───────────────────────────────────────
+          _sectionTitle("Konfigurasi Al-Qur'an", textColor),
           _buildCard(
             surface: surface,
             child: Column(
@@ -941,10 +942,30 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: Icons.translate_rounded,
                   iconColor: sageColor,
                   title: "Tampilkan Terjemahan",
-                  subtitle: "Terjemahan ayat Al-Qur'an",
+                  subtitle: "Terjemahan ayat Al-Qur'an bahasa Indonesia",
                   value: _settings.showTranslation,
                   textColor: textColor,
                   onChanged: (val) => _settings.setShowTranslation(val),
+                ),
+                _divider(textColor),
+                _buildSwitchTile(
+                  icon: Icons.menu_book_rounded,
+                  iconColor: sageColor,
+                  title: "Tampilkan Teks Latin (Transliterasi)",
+                  subtitle: "Panduan pelafalan ayat dalam tulisan Latin",
+                  value: _settings.showLatin,
+                  textColor: textColor,
+                  onChanged: (val) => _settings.setShowLatin(val),
+                ),
+                _divider(textColor),
+                _buildSwitchTile(
+                  icon: Icons.palette_outlined,
+                  iconColor: sageColor,
+                  title: "Tajwid Berwarna",
+                  subtitle: "Pewarnaan hukum bacaan: Qalqalah, Ghunnah, Mad, dll.",
+                  value: _settings.showTajwid,
+                  textColor: textColor,
+                  onChanged: (val) => _settings.setShowTajwid(val),
                 ),
                 _divider(textColor),
                 Padding(
@@ -1143,77 +1164,140 @@ class _SettingsPageState extends State<SettingsPage> {
 
           const SizedBox(height: 24),
 
-          // ── Bantuan & FAQ ───────────────────────────────────────────
-          _sectionTitle("Bantuan", textColor),
-          _buildCard(
-            surface: surface,
-            child: _buildTappableTile(
-              icon: Icons.help_outline_rounded,
-              iconColor: sageColor,
-              title: "Tanya Jawab & Bantuan",
-              subtitle: "Informasi penggunaan & FAQ aplikasi",
-              textColor: textColor,
-              onTap: () => _showFaqBottomSheet(context),
-            ),
-          ).animate().fadeIn(delay: 230.ms, duration: 350.ms),
-
-          const SizedBox(height: 24),
 
           // ── Tampilan Tema ────────────────────────────────────────────
           _sectionTitle("Tema", textColor),
           _buildCard(
             surface: surface,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            child: Column(
+              children: [
+                _buildTappableTile(
+                  icon: Icons.palette_outlined,
+                  iconColor: sageColor,
+                  title: "Warna Tema (Color)",
+                  subtitle: _settings.activeColorName,
+                  textColor: textColor,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.palette_outlined, color: sageColor, size: 20),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          "Mode Tampilan",
-                          style: TextStyle(
-                            color: textColor,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
+                      Builder(builder: (context) {
+                        final triad = AppSettings.getTriadColors(
+                          _settings.themeColorKey,
+                          customCol: _settings.customColorValue,
+                          sysCol: _settings.systemAccentColor,
+                        );
+                        return SizedBox(
+                          height: 20,
+                          width: 48,
+                          child: Stack(
+                            children: [
+                              Positioned(
+                                left: 0,
+                                child: Container(
+                                  width: 20,
+                                  height: 20,
+                                  decoration: BoxDecoration(
+                                    color: triad[0],
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: 14,
+                                child: Container(
+                                  width: 20,
+                                  height: 20,
+                                  decoration: BoxDecoration(
+                                    color: triad[1].withOpacity(0.85),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: 28,
+                                child: Container(
+                                  width: 20,
+                                  height: 20,
+                                  decoration: BoxDecoration(
+                                    color: triad[2].withOpacity(0.85),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
+                        );
+                      }),
+                      const SizedBox(width: 10),
+                      Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 14,
+                        color: textColor.withOpacity(0.2),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  Row(
+                  onTap: () {
+                    if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+                    Navigator.of(context).push(
+                      PageRouteBuilder(
+                        pageBuilder: (_, __, ___) => const ThemeColorPage(),
+                        transitionsBuilder: (_, anim, __, child) =>
+                            FadeTransition(opacity: anim, child: child),
+                      ),
+                    );
+                  },
+                ),
+                _divider(textColor),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildThemeChip(
-                        label: "Terang",
-                        icon: Icons.wb_sunny_rounded,
-                        isSelected: _settings.themeMode == ThemeMode.light,
-                        onTap: () => _settings.setThemeMode(ThemeMode.light),
-                        textColor: textColor,
+                      Row(
+                        children: [
+                          Icon(Icons.brightness_4_outlined,
+                              color: sageColor, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              "Mode Tampilan",
+                              style: TextStyle(
+                                color: textColor,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      _buildThemeChip(
-                        label: "Gelap",
-                        icon: Icons.dark_mode_rounded,
-                        isSelected: _settings.themeMode == ThemeMode.dark,
-                        onTap: () => _settings.setThemeMode(ThemeMode.dark),
-                        textColor: textColor,
-                      ),
-                      const SizedBox(width: 8),
-                      _buildThemeChip(
-                        label: "Sistem",
-                        icon: Icons.settings_suggest_rounded,
-                        isSelected: _settings.themeMode == ThemeMode.system,
-                        onTap: () => _settings.setThemeMode(ThemeMode.system),
-                        textColor: textColor,
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildThemeChip(
+                              label: "Terang",
+                              icon: Icons.wb_sunny_rounded,
+                              isSelected: _settings.themeMode == ThemeMode.light,
+                              onTap: () => _settings.setThemeMode(ThemeMode.light),
+                              textColor: textColor,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _buildThemeChip(
+                              label: "Gelap",
+                              icon: Icons.dark_mode_rounded,
+                              isSelected: _settings.themeMode == ThemeMode.dark,
+                              onTap: () => _settings.setThemeMode(ThemeMode.dark),
+                              textColor: textColor,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ).animate().fadeIn(delay: 240.ms, duration: 350.ms),
 
@@ -1232,6 +1316,32 @@ class _SettingsPageState extends State<SettingsPage> {
                   subtitle: "Versi 1.2.0",
                   textColor: textColor,
                   onTap: _showTentangKita,
+                ),
+                _divider(textColor),
+                _buildTappableTile(
+                  icon: Icons.help_outline_rounded,
+                  iconColor: sageColor,
+                  title: "Tanya Jawab & Bantuan",
+                  subtitle: "Informasi penggunaan & FAQ aplikasi",
+                  textColor: textColor,
+                  onTap: () => _showFaqBottomSheet(context),
+                ),
+                _divider(textColor),
+                _buildTappableTile(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  iconColor: sageColor,
+                  title: "Kirim Saran & Masukan",
+                  subtitle: "Beri tahu kami ide atau kendala Anda",
+                  textColor: textColor,
+                  onTap: () {
+                    final currentUser = FirebaseAuth.instance.currentUser;
+                    if (currentUser != null && !currentUser.isAnonymous) {
+                      _showFeedbackDialog(
+                          context, sageColor, surfaceColor, currentUser.email ?? '');
+                    } else {
+                      _showGuestFeedbackDialog(context, sageColor, surfaceColor);
+                    }
+                  },
                 ),
                 _divider(textColor),
                 _buildTappableTile(
@@ -1478,6 +1588,7 @@ class _SettingsPageState extends State<SettingsPage> {
     required String subtitle,
     required Color textColor,
     required VoidCallback onTap,
+    Widget? trailing,
   }) {
     return InkWell(
       onTap: () {
@@ -1512,8 +1623,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
               ),
             ),
-            Icon(Icons.arrow_forward_ios_rounded,
-                size: 14, color: textColor.withOpacity(0.2)),
+            trailing ??
+                Icon(Icons.arrow_forward_ios_rounded,
+                    size: 14, color: textColor.withOpacity(0.2)),
           ],
         ),
       ),
@@ -2147,18 +2259,24 @@ class _SettingsPageState extends State<SettingsPage> {
       },
       {
         'num': '3',
+        'title': 'Akses & Privasi Lokasi (Jadwal Sholat)',
+        'body':
+            'Aplikasi Kita 46.2 dapat meminta izin lokasi perangkat (GPS / Jaringan) secara opsional untuk menghitung jadwal sholat dan arah kiblat yang presisi sesuai koordinat Anda secara lokal. Data lokasi tidak pernah dikirim, disimpan di server pihak ketiga, atau diperjualbelikan.',
+      },
+      {
+        'num': '4',
         'title': 'Penyimpanan Data',
         'body':
             'Semua preferensi aplikasi, bookmark Al-Qur\'an, riwayat doa PR 13, dan berkas unduhan murottal tersimpan aman di perangkat Anda.',
       },
       {
-        'num': '4',
+        'num': '5',
         'title': 'Keamanan Data & Tanpa Iklan',
         'body':
             'Aplikasi ini 100% bebas iklan komersial dan tidak menyisipkan pelacak data pihak ketiga yang mengganggu privasi.',
       },
       {
-        'num': '5',
+        'num': '6',
         'title': 'Kontak & Bantuan Privasi',
         'body':
             'Jika Anda memiliki pertanyaan mengenai kebijakan privasi kami, silakan hubungi kami melalui email:',
@@ -2345,6 +2463,214 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         );
       },
+    );
+  }
+
+  // ── Feedback / Saran Dialogs ─────────────────────────────────────────────
+
+  Future<void> _submitFeedback(BuildContext sheetContext, String message) async {
+    if (message.trim().isEmpty) {
+      showTopNotification(context, 'Tulis saranmu dulu ya!', bgColor: Colors.orangeAccent);
+      return;
+    }
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null || currentUser.isAnonymous) {
+      showTopNotification(context, 'Kamu perlu login untuk mengirim saran', bgColor: Colors.orangeAccent);
+      return;
+    }
+    try {
+      await FirebaseFirestore.instance.collection('feedbacks').add({
+        'uid': currentUser.uid,
+        'email': currentUser.email,
+        'name': currentUser.displayName ?? 'Pengguna',
+        'message': message.trim(),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      if (mounted) {
+        Navigator.pop(sheetContext);
+        showTopNotification(context, 'Terima kasih! Saranmu berhasil dikirim.');
+      }
+    } catch (e) {
+      if (mounted) {
+        showTopNotification(context, 'Gagal mengirim saran: $e', bgColor: Colors.redAccent);
+      }
+    }
+  }
+
+  void _showFeedbackDialog(
+      BuildContext context, Color sage, Color surface, String email) {
+    final controller = TextEditingController();
+    final textColor = _settings.textColor;
+    final isDark = _settings.isDarkMode;
+    final inputBg = isDark ? const Color(0xFF1A1C19) : const Color(0xFFEAEAEA);
+    final onSageColor = isDark ? const Color(0xFF1A1C19) : Colors.white;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(32))),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+            left: 24,
+            right: 24,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+            top: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+                child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                        color: textColor.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(2)))),
+            const SizedBox(height: 24),
+            Text("Kirim Saran & Masukan",
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textColor)),
+            Text("Email: $email",
+                style: TextStyle(color: sage, fontSize: 12)),
+            const SizedBox(height: 16),
+            TextField(
+                controller: controller,
+                maxLines: 4,
+                style: TextStyle(color: textColor, fontSize: 14),
+                decoration: InputDecoration(
+                    hintText: "Tulis saranmu untuk Kita 46.2...",
+                    hintStyle: TextStyle(color: textColor.withOpacity(0.4), fontSize: 13),
+                    filled: true,
+                    fillColor: inputBg,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide.none))),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: FilledButton.icon(
+                onPressed: () => _submitFeedback(ctx, controller.text),
+                icon: const Icon(Icons.send_rounded, size: 18),
+                label: const Text(
+                  "Kirim Sekarang",
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: sage,
+                  foregroundColor: onSageColor,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showGuestFeedbackDialog(
+      BuildContext context, Color sage, Color surface) {
+    final controller = TextEditingController();
+    final textColor = _settings.textColor;
+    final isDark = _settings.isDarkMode;
+    final inputBg = isDark ? const Color(0xFF1A1C19) : const Color(0xFFEAEAEA);
+    final onSageColor = isDark ? const Color(0xFF1A1C19) : Colors.white;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(32))),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+            left: 24,
+            right: 24,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+            top: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+                child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                        color: textColor.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(2)))),
+            const SizedBox(height: 24),
+            Text("Kirim Saran & Masukan",
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textColor)),
+            const SizedBox(height: 8),
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.orangeAccent.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline,
+                      color: Colors.orangeAccent, size: 16),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      "Kamu perlu login untuk mengirim saran",
+                      style: TextStyle(
+                          color: Colors.orangeAccent.withOpacity(0.9),
+                          fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+                controller: controller,
+                maxLines: 4,
+                style: TextStyle(color: textColor, fontSize: 14),
+                decoration: InputDecoration(
+                    hintText: "Tulis saranmu dulu...",
+                    hintStyle: TextStyle(color: textColor.withOpacity(0.4), fontSize: 13),
+                    filled: true,
+                    fillColor: inputBg,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide.none))),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: FilledButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(context, buildSlideRoute(const LoginPage()));
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: sage,
+                  foregroundColor: onSageColor,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                child: const Text(
+                  "Login untuk Kirim Saran",
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

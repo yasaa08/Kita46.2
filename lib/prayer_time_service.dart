@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class CityPrayerData {
@@ -8,6 +11,7 @@ class CityPrayerData {
   final double lat;
   final double lng;
   final int gmtOffset;
+  final bool isAutoDetected;
 
   const CityPrayerData({
     required this.name,
@@ -15,6 +19,7 @@ class CityPrayerData {
     required this.lat,
     required this.lng,
     this.gmtOffset = 7,
+    this.isAutoDetected = false,
   });
 }
 
@@ -61,19 +66,49 @@ class PrayerTimeService extends ChangeNotifier {
     CityPrayerData(name: 'Jayapura', province: 'Papua', lat: -2.5337, lng: 140.7181, gmtOffset: 9),
   ];
 
+  static const MethodChannel _locChannel = MethodChannel('com.kita462.quran/device_location');
+
   CityPrayerData _selectedCity = supportedCities[0];
   CityPrayerData get selectedCity => _selectedCity;
+
+  bool _isAutoLocation = false;
+  bool get isAutoLocation => _isAutoLocation;
+  bool _isDetectingLocation = false;
+  bool get isDetectingLocation => _isDetectingLocation;
 
   Future<void> init() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final cityName = prefs.getString('selected_prayer_city');
-      if (cityName != null) {
-        final found = supportedCities.firstWhere(
-          (c) => c.name.toLowerCase() == cityName.toLowerCase(),
-          orElse: () => supportedCities[0],
-        );
-        _selectedCity = found;
+      _isAutoLocation = prefs.getBool('is_auto_prayer_location') ?? false;
+
+      if (_isAutoLocation) {
+        final autoName = prefs.getString('auto_prayer_city_name');
+        final autoProv = prefs.getString('auto_prayer_province') ?? 'Indonesia';
+        final autoLat = prefs.getDouble('auto_prayer_lat');
+        final autoLng = prefs.getDouble('auto_prayer_lng');
+        final autoGmt = prefs.getInt('auto_prayer_gmt') ?? 7;
+
+        if (autoName != null && autoLat != null && autoLng != null) {
+          _selectedCity = CityPrayerData(
+            name: autoName,
+            province: autoProv,
+            lat: autoLat,
+            lng: autoLng,
+            gmtOffset: autoGmt,
+            isAutoDetected: true,
+          );
+        } else {
+          await detectDeviceLocation(silent: true);
+        }
+      } else {
+        final cityName = prefs.getString('selected_prayer_city');
+        if (cityName != null) {
+          final found = supportedCities.firstWhere(
+            (c) => c.name.toLowerCase() == cityName.toLowerCase(),
+            orElse: () => supportedCities[0],
+          );
+          _selectedCity = found;
+        }
       }
     } catch (_) {}
     notifyListeners();
@@ -81,11 +116,143 @@ class PrayerTimeService extends ChangeNotifier {
 
   Future<void> setCity(CityPrayerData city) async {
     _selectedCity = city;
+    _isAutoLocation = city.isAutoDetected;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('selected_prayer_city', city.name);
+      await prefs.setBool('is_auto_prayer_location', _isAutoLocation);
+      if (!_isAutoLocation) {
+        await prefs.setString('selected_prayer_city', city.name);
+      }
     } catch (_) {}
     notifyListeners();
+  }
+
+  Future<bool> detectDeviceLocation({bool silent = false}) async {
+    _isDetectingLocation = true;
+    if (!silent) notifyListeners();
+
+    try {
+      // 1. Try Native Android LocationManager & Geocoder via MethodChannel
+      try {
+        final res = await _locChannel.invokeMethod('getDeviceLocation');
+        if (res is Map) {
+          final lat = (res['latitude'] as num?)?.toDouble();
+          final lng = (res['longitude'] as num?)?.toDouble();
+          String rawCity = (res['cityName'] as String?)?.trim() ?? '';
+          String prov = (res['provinceName'] as String?)?.trim() ?? 'Indonesia';
+
+          if (lat != null && lng != null) {
+            String cleanName = rawCity.replaceAll(RegExp(r'^(Kabupaten|Kota|Kab\.)\s*', caseSensitive: false), '').trim();
+            if (cleanName.isEmpty) {
+              cleanName = _findClosestSupportedCity(lat, lng).name;
+            }
+            final gmt = _calculateGmtOffset(lng);
+
+            final detected = CityPrayerData(
+              name: cleanName,
+              province: prov.isNotEmpty ? prov : 'Indonesia',
+              lat: lat,
+              lng: lng,
+              gmtOffset: gmt,
+              isAutoDetected: true,
+            );
+
+            _selectedCity = detected;
+            _isAutoLocation = true;
+
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setBool('is_auto_prayer_location', true);
+            await prefs.setString('auto_prayer_city_name', cleanName);
+            await prefs.setString('auto_prayer_province', prov);
+            await prefs.setDouble('auto_prayer_lat', lat);
+            await prefs.setDouble('auto_prayer_lng', lng);
+            await prefs.setInt('auto_prayer_gmt', gmt);
+
+            _isDetectingLocation = false;
+            notifyListeners();
+            return true;
+          }
+        }
+      } catch (e) {
+        debugPrint('Native location check skipped/failed: $e');
+      }
+
+      // 2. Fallback to IP Geolocation (useful in emulator / wifi without GPS lock)
+      try {
+        final uri = Uri.parse('http://ip-api.com/json/?fields=status,city,regionName,lat,lon,timezone');
+        final response = await http.get(uri).timeout(const Duration(seconds: 4));
+        if (response.statusCode == 200) {
+          final data = json.decode(response.body);
+          if (data['status'] == 'success') {
+            final lat = (data['lat'] as num).toDouble();
+            final lng = (data['lon'] as num).toDouble();
+            String rawCity = (data['city'] as String?)?.trim() ?? '';
+            String prov = (data['regionName'] as String?)?.trim() ?? 'Indonesia';
+            String timezone = (data['timezone'] as String?) ?? '';
+
+            String cleanName = rawCity.replaceAll(RegExp(r'^(Kabupaten|Kota|Kab\.)\s*', caseSensitive: false), '').trim();
+            if (cleanName.isEmpty) {
+              cleanName = _findClosestSupportedCity(lat, lng).name;
+            }
+            final gmt = _calculateGmtOffset(lng, timezone);
+
+            final detected = CityPrayerData(
+              name: cleanName,
+              province: prov,
+              lat: lat,
+              lng: lng,
+              gmtOffset: gmt,
+              isAutoDetected: true,
+            );
+
+            _selectedCity = detected;
+            _isAutoLocation = true;
+
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setBool('is_auto_prayer_location', true);
+            await prefs.setString('auto_prayer_city_name', cleanName);
+            await prefs.setString('auto_prayer_province', prov);
+            await prefs.setDouble('auto_prayer_lat', lat);
+            await prefs.setDouble('auto_prayer_lng', lng);
+            await prefs.setInt('auto_prayer_gmt', gmt);
+
+            _isDetectingLocation = false;
+            notifyListeners();
+            return true;
+          }
+        }
+      } catch (e) {
+        debugPrint('IP location fallback failed: $e');
+      }
+    } catch (_) {}
+
+    _isDetectingLocation = false;
+    notifyListeners();
+    return false;
+  }
+
+  CityPrayerData _findClosestSupportedCity(double lat, double lng) {
+    CityPrayerData closest = supportedCities[0];
+    double minDist = double.infinity;
+    for (final c in supportedCities) {
+      final d = pow(c.lat - lat, 2) + pow(c.lng - lng, 2);
+      if (d < minDist) {
+        minDist = d.toDouble();
+        closest = c;
+      }
+    }
+    return closest;
+  }
+
+  int _calculateGmtOffset(double lng, [String? timezone]) {
+    if (timezone != null) {
+      if (timezone.contains('Jayapura')) return 9;
+      if (timezone.contains('Makassar')) return 8;
+      if (timezone.contains('Jakarta')) return 7;
+    }
+    if (lng >= 125.0) return 9;
+    if (lng >= 114.5) return 8;
+    return 7;
   }
 
   /// Accurate calculation of Islamic prayer times for Indonesian region (Kemenag standard parameters)
