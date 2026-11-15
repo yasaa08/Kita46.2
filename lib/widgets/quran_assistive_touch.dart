@@ -52,13 +52,14 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
   double _autoScrollSpeed = 1.0; // 1.0 = normal, 2.0 = fast, 3.0 = very fast
   Timer? _autoScrollTimer;
 
-  // Colors & styling
-  final Color _sageColor = const Color(0xFFB2C8BA);
-  final Color _surfaceColor = const Color(0xFF242822);
-  final Color _bgColor = const Color(0xFF1A1C19);
-
   final QuickAccessService _quickAccess = QuickAccessService();
   final AppSettings _settings = AppSettings();
+
+  // Colors & styling
+  Color get _sageColor => _settings.sageColor;
+  Color get _surfaceColor => _settings.surfaceColor;
+  Color get _bgColor => _settings.bgColor;
+  Color get _textColor => _settings.textColor;
 
   @override
   void initState() {
@@ -174,7 +175,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
       ),
       builder: (ctx) {
         final isPinned = _quickAccess.hasItem('surah_${widget.surahNumber}');
-        const textColor = Colors.white;
+        final textColor = _textColor;
 
         return StatefulBuilder(
           builder: (context, setSheetState) {
@@ -191,7 +192,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                         width: 40,
                         height: 4,
                         decoration: BoxDecoration(
-                          color: Colors.white24,
+                          color: textColor.withOpacity(0.15),
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -214,7 +215,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               "Assistive Touch",
                               style: TextStyle(
                                 fontSize: 17,
@@ -261,7 +262,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                         Expanded(
                           child: _buildMenuCard(
                             icon: Icons.rocket_launch_rounded,
-                            iconColor: const Color(0xFFD2E0FB),
+                            iconColor: const Color(0xFF1976D2),
                             title: "Lompat Surat/Ayat",
                             subtitle: "Cari ayat & surat",
                             onTap: () {
@@ -283,7 +284,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                             icon: isPinned
                                 ? Icons.star_rounded
                                 : Icons.star_border_rounded,
-                            iconColor: const Color(0xFFEADFB4),
+                            iconColor: const Color(0xFFF57F17),
                             title: isPinned ? "Hapus Pin" : "Quick Access",
                             subtitle: isPinned
                                 ? "Sudah disematkan"
@@ -321,7 +322,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                                 ));
                                 if (context.mounted) {
                                   showTopNotification(context,
-                                      "${widget.surahName} ditambahkan ke Quick Access! ⭐");
+                                      "${widget.surahName} ditambahkan ke Quick Access!");
                                 }
                               }
                               if (ctx.mounted) {
@@ -336,7 +337,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                         Expanded(
                           child: _buildMenuCard(
                             icon: Icons.text_format_rounded,
-                            iconColor: const Color(0xFFFFE5E5),
+                            iconColor: const Color(0xFF2E6F50),
                             title: "Tampilan",
                             subtitle: "Font, ukuran & arti",
                             onTap: () {
@@ -365,7 +366,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
     required String subtitle,
     required VoidCallback onTap,
   }) {
-    const textColor = Colors.white;
+    final textColor = _textColor;
 
     return InkWell(
       onTap: () {
@@ -379,7 +380,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
           color: _surfaceColor,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: Colors.white.withOpacity(0.06),
+            color: textColor.withOpacity(0.06),
           ),
         ),
         child: Column(
@@ -396,7 +397,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
             const SizedBox(height: 12),
             Text(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 14,
                 color: textColor,
@@ -426,7 +427,8 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
     int selectedSurahNum = widget.surahNumber;
     final ayahController = TextEditingController();
     String? errorText;
-    const textColor = Colors.white;
+    final textColor = _textColor;
+    final onSageColor = _settings.isDarkMode ? const Color(0xFF1A1C19) : Colors.white;
 
     showModalBottomSheet(
       context: context,
@@ -464,7 +466,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: Colors.white24,
+                        color: textColor.withOpacity(0.15),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -475,14 +477,14 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFD2E0FB).withOpacity(0.15),
+                          color: const Color(0xFF1976D2).withOpacity(0.15),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Icon(Icons.rocket_launch_rounded,
-                            color: Color(0xFFD2E0FB), size: 20),
+                            color: Color(0xFF1976D2), size: 20),
                       ),
                       const SizedBox(width: 12),
-                      const Text(
+                      Text(
                         "Lompat ke Surat & Ayat",
                         style: TextStyle(
                             fontSize: 17,
@@ -503,15 +505,15 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                     decoration: BoxDecoration(
                       color: _surfaceColor,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.white.withOpacity(0.08)),
+                      border: Border.all(color: textColor.withOpacity(0.08)),
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<int>(
                         value: selectedSurahNum,
                         dropdownColor: _surfaceColor,
                         isExpanded: true,
-                        icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                            color: Colors.white70),
+                        icon: Icon(Icons.keyboard_arrow_down_rounded,
+                            color: textColor.withOpacity(0.7)),
                         items: widget.allSurahList.map((s) {
                           final num = s['number'] as int;
                           final name = s['name'] as String;
@@ -519,8 +521,8 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                             value: num,
                             child: Text(
                               "$num. $name",
-                              style: const TextStyle(
-                                  color: Colors.white, fontSize: 14),
+                              style: TextStyle(
+                                  color: textColor, fontSize: 14),
                             ),
                           );
                         }).toList(),
@@ -547,8 +549,8 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                   TextField(
                     controller: ayahController,
                     keyboardType: TextInputType.number,
-                    style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                        color: textColor, fontWeight: FontWeight.bold),
                     onChanged: (val) {
                       final input = int.tryParse(val.trim());
                       setSheetState(() {
@@ -670,7 +672,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                         backgroundColor: errorText != null
                             ? Colors.redAccent.withOpacity(0.4)
                             : _sageColor,
-                        foregroundColor: _bgColor,
+                        foregroundColor: onSageColor,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),

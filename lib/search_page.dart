@@ -5,6 +5,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import 'main.dart';
 import 'app_settings.dart';
+import 'utils/search_helper.dart';
 
 // Import halaman kategori
 import 'daftar_surah_page.dart';
@@ -36,22 +37,53 @@ class _SearchPageState extends State<SearchPage> {
   List<String> _searchHistory = [];
   String _query = '';
 
-  // ─── Colors ──────────────────────────────────────────────────────────────
-  static const _bgColor = Color(0xFF1A1C19);
-  static const _surfaceColor = Color(0xFF242822);
-  static const _sageColor = Color(0xFFB2C8BA);
-  static const _textColor = Colors.white;
+  // ─── Dynamic Colors ──────────────────────────────────────────────────────
+  Color get _bgColor => _settings.bgColor;
+  Color get _surfaceColor => _settings.surfaceColor;
+  Color get _sageColor => _settings.sageColor;
+  Color get _textColor => _settings.textColor;
 
   // ─── Kategori ────────────────────────────────────────────────────────────
-  static const _categories = [
-    {'label': 'Surat', 'icon': Icons.auto_stories, 'color': Color(0xFFB2C8BA)},
-    {'label': 'Doa', 'icon': Icons.clean_hands, 'color': Color(0xFFD2E0FB)},
-    {'label': 'Sholat', 'icon': Icons.mosque, 'color': Color(0xFFFFE5E5)},
-    {'label': 'PR 13', 'icon': Icons.fingerprint, 'color': Color(0xFFCDE8E5)},
+  static final _categories = [
+    {
+      'label': 'Surat',
+      'icon': Icons.auto_stories_rounded,
+      'lightColor': const Color(0xFF1B6B46),
+      'lightBg': const Color(0xFFE8F5E9),
+      'lightBorder': const Color(0xFFC8E6C9),
+      'darkColor': const Color(0xFFB2C8BA),
+    },
+    {
+      'label': 'Doa',
+      'icon': Icons.self_improvement_rounded,
+      'lightColor': const Color(0xFF1D4ED8),
+      'lightBg': const Color(0xFFEFF6FF),
+      'lightBorder': const Color(0xFFBFDBFE),
+      'darkColor': const Color(0xFFD2E0FB),
+    },
+    {
+      'label': 'Sholat',
+      'icon': Icons.mosque_rounded,
+      'lightColor': const Color(0xFFBE123C),
+      'lightBg': const Color(0xFFFFF1F2),
+      'lightBorder': const Color(0xFFFECDD3),
+      'darkColor': const Color(0xFFFFE5E5),
+    },
+    {
+      'label': 'PR 13',
+      'icon': Icons.spa_rounded,
+      'lightColor': const Color(0xFF0F766E),
+      'lightBg': const Color(0xFFF0FDFA),
+      'lightBorder': const Color(0xFF99F6E4),
+      'darkColor': const Color(0xFFCDE8E5),
+    },
     {
       'label': 'Asmaul Husna',
-      'icon': Icons.bookmark_rounded,
-      'color': Color(0xFFEADFB4),
+      'icon': Icons.tag_rounded,
+      'lightColor': const Color(0xFFB45309),
+      'lightBg': const Color(0xFFFFFBEB),
+      'lightBorder': const Color(0xFFFDE68A),
+      'darkColor': const Color(0xFFEADFB4),
     },
   ];
 
@@ -74,6 +106,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_onSettingsChange);
     _loadHistory();
     // Auto focus the search field
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -83,10 +116,13 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   void dispose() {
+    _settings.removeListener(_onSettingsChange);
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
   }
+
+  void _onSettingsChange() => setState(() {});
 
   // ─── History Persistence ─────────────────────────────────────────────────
 
@@ -122,12 +158,15 @@ class _SearchPageState extends State<SearchPage> {
   // ─── Search Logic ────────────────────────────────────────────────────────
 
   List<Map<String, dynamic>> get _filteredResults {
-    if (_query.isEmpty) return [];
-    final q = _query.toLowerCase();
+    if (_query.trim().isEmpty) return [];
     return widget.searchData.where((item) {
-      final title = (item['title'] ?? '').toString().toLowerCase();
-      final searchKey = (item['searchKey'] ?? '').toString().toLowerCase();
-      return title.contains(q) || searchKey.contains(q);
+      return SearchHelper.matchesGeneral(
+        _query,
+        title: (item['title'] ?? '').toString(),
+        searchKey: (item['searchKey'] ?? '').toString(),
+        category: (item['type'] ?? '').toString(),
+        data: item['data'] as Map<String, dynamic>?,
+      );
     }).toList();
   }
 
@@ -209,17 +248,22 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final isSearching = _query.isNotEmpty;
+    final isDark = _settings.isDarkMode;
 
     return Scaffold(
       backgroundColor: _bgColor,
       appBar: AppBar(
         title: Text(
           'Pencarian',
-          style: TextStyle(fontWeight: FontWeight.w500, color: _textColor),
+          style: TextStyle(fontWeight: FontWeight.w600, color: _textColor),
         ),
         backgroundColor: _bgColor,
         surfaceTintColor: Colors.transparent,
         centerTitle: true,
+        leading: IconButton(
+          icon: Icon(Icons.arrow_back_ios_new_rounded, color: _sageColor, size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
       ),
       body: Column(
         children: [
@@ -232,19 +276,28 @@ class _SearchPageState extends State<SearchPage> {
                 color: _surfaceColor,
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: _sageColor.withOpacity(
-                    _focusNode.hasFocus ? 0.4 : 0.15,
-                  ),
-                  width: 1,
+                  color: isDark
+                      ? _sageColor.withOpacity(_focusNode.hasFocus ? 0.6 : 0.25)
+                      : (_focusNode.hasFocus ? _sageColor : const Color(0xFFD4D2C9)),
+                  width: 1.2,
                 ),
+                boxShadow: isDark
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.03),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
               ),
               child: Row(
                 children: [
-                  const Padding(
-                    padding: EdgeInsets.only(left: 16),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16),
                     child: Icon(
                       Icons.search_rounded,
-                      color: Color(0xFF8A9A8E),
+                      color: _sageColor,
                       size: 20,
                     ),
                   ),
@@ -252,18 +305,18 @@ class _SearchPageState extends State<SearchPage> {
                     child: TextField(
                       controller: _controller,
                       focusNode: _focusNode,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: _textColor,
                         fontSize: 14,
                       ),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: 'Cari surah, doa, sholat...',
                         hintStyle: TextStyle(
-                          color: Color(0xFF6B7A6E),
+                          color: isDark ? Colors.white38 : const Color(0xFF7A7F75),
                           fontSize: 14,
                         ),
                         border: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(
+                        contentPadding: const EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: 14,
                         ),
@@ -283,11 +336,11 @@ class _SearchPageState extends State<SearchPage> {
                         _controller.clear();
                         setState(() => _query = '');
                       },
-                      child: const Padding(
-                        padding: EdgeInsets.only(right: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 12),
                         child: Icon(
                           Icons.close_rounded,
-                          color: Color(0xFF8A9A8E),
+                          color: isDark ? Colors.white54 : const Color(0xFF6B7066),
                           size: 20,
                         ),
                       ),
@@ -309,6 +362,8 @@ class _SearchPageState extends State<SearchPage> {
   // ─── Idle Content (History + Kategori + Populer) ─────────────────────────
 
   Widget _buildIdleContent() {
+    final isDark = _settings.isDarkMode;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
@@ -326,9 +381,9 @@ class _SearchPageState extends State<SearchPage> {
                 child: Text(
                   'Hapus Semua',
                   style: TextStyle(
-                    color: _sageColor.withOpacity(0.7),
+                    color: _sageColor,
                     fontSize: 12,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -356,12 +411,7 @@ class _SearchPageState extends State<SearchPage> {
               final i = entry.key;
               final cat = entry.value;
               return Expanded(
-                child: _buildCategoryIcon(
-                  cat['label'] as String,
-                  cat['icon'] as IconData,
-                  cat['color'] as Color,
-                  i,
-                ),
+                child: _buildCategoryIcon(cat, i),
               );
             }).toList(),
           ).animate().fadeIn(delay: 200.ms, duration: 400.ms).slideY(
@@ -397,6 +447,7 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _buildSearchResults() {
     final results = _filteredResults;
+    final isDark = _settings.isDarkMode;
 
     if (results.isEmpty) {
       return Center(
@@ -406,14 +457,15 @@ class _SearchPageState extends State<SearchPage> {
             Icon(
               Icons.search_off_rounded,
               size: 56,
-              color: _textColor.withOpacity(0.15),
+              color: isDark ? Colors.white24 : const Color(0xFFC4C2B8),
             ),
             const SizedBox(height: 16),
             Text(
               'Tidak ditemukan untuk "$_query"',
               style: TextStyle(
-                color: _textColor.withOpacity(0.4),
+                color: isDark ? Colors.white54 : const Color(0xFF5A5F56),
                 fontSize: 14,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ],
@@ -434,16 +486,17 @@ class _SearchPageState extends State<SearchPage> {
   // ─── UI Components ───────────────────────────────────────────────────────
 
   Widget _buildSectionHeader(String title, {Widget? trailing}) {
+    final isDark = _settings.isDarkMode;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
           title.toUpperCase(),
           style: TextStyle(
-            color: _textColor.withOpacity(0.45),
-            fontSize: 11,
+            color: isDark ? Colors.white54 : const Color(0xFF5A5F56),
+            fontSize: 11.5,
             fontWeight: FontWeight.w700,
-            letterSpacing: 1.2,
+            letterSpacing: 1.0,
           ),
         ),
         if (trailing != null) trailing,
@@ -463,7 +516,9 @@ class _SearchPageState extends State<SearchPage> {
           decoration: BoxDecoration(
             color: _surfaceColor,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withOpacity(0.06)),
+            border: Border.all(
+              color: _sageColor.withOpacity(0.2),
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -508,11 +563,14 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Widget _buildCategoryIcon(
-    String label,
-    IconData icon,
-    Color color,
+    Map<String, dynamic> cat,
     int index,
   ) {
+    final isDark = _settings.isDarkMode;
+    final label = cat['label'] as String;
+    final icon = cat['icon'] as IconData;
+    final color = isDark ? (cat['darkColor'] as Color) : (cat['lightColor'] as Color);
+
     return GestureDetector(
       onTap: () => _navigateToCategory(label),
       child: Column(
@@ -525,11 +583,13 @@ class _SearchPageState extends State<SearchPage> {
               color: color.withOpacity(0.15),
               shape: BoxShape.circle,
             ),
-            child: Icon(icon, color: color, size: 22),
+            child: Center(
+              child: Icon(icon, color: color, size: 22),
+            ),
           ),
           const SizedBox(height: 8),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Text(
               label,
               style: TextStyle(
@@ -580,6 +640,8 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Widget _buildResultTile(Map<String, dynamic> item, int index) {
+    final typeColor = _getTypeColor(item['type']);
+
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
@@ -592,18 +654,18 @@ class _SearchPageState extends State<SearchPage> {
           width: 42,
           height: 42,
           decoration: BoxDecoration(
-            color: _getTypeColor(item['type']).withOpacity(0.15),
+            color: typeColor.withOpacity(0.15),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Icon(
             item['icon'] ?? Icons.article_rounded,
-            color: _getTypeColor(item['type']),
+            color: typeColor,
             size: 20,
           ),
         ),
         title: Text(
           item['title'] ?? '',
-          style: const TextStyle(
+          style: TextStyle(
             color: _textColor,
             fontWeight: FontWeight.w500,
             fontSize: 14,
@@ -614,6 +676,7 @@ class _SearchPageState extends State<SearchPage> {
           style: TextStyle(
             color: _textColor.withOpacity(0.4),
             fontSize: 12,
+            fontWeight: FontWeight.w400,
           ),
         ),
         trailing: Icon(
@@ -630,18 +693,37 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Color _getTypeColor(String? type) {
+    final isDark = _settings.isDarkMode;
+    if (isDark) {
+      switch (type) {
+        case 'Surah':
+        case 'Menu':
+          return const Color(0xFFB2C8BA);
+        case 'Doa':
+          return const Color(0xFFD2E0FB);
+        case 'Sholat':
+          return const Color(0xFFFFE5E5);
+        case 'PR 13':
+          return const Color(0xFFCDE8E5);
+        case 'Asmaul Husna':
+          return const Color(0xFFEADFB4);
+        default:
+          return _sageColor;
+      }
+    }
+
     switch (type) {
       case 'Surah':
       case 'Menu':
-        return const Color(0xFFB2C8BA);
+        return const Color(0xFF1B6B46);
       case 'Doa':
-        return const Color(0xFFD2E0FB);
+        return const Color(0xFF1D4ED8);
       case 'Sholat':
-        return const Color(0xFFFFE5E5);
+        return const Color(0xFFBE123C);
       case 'PR 13':
-        return const Color(0xFFCDE8E5);
+        return const Color(0xFF0F766E);
       case 'Asmaul Husna':
-        return const Color(0xFFEADFB4);
+        return const Color(0xFFB45309);
       default:
         return _sageColor;
     }

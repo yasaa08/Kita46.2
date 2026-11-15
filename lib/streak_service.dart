@@ -94,22 +94,22 @@ class StreakService {
   /// Duolingo-style reminder message based on inactivity for home screen widget.
   String getInactiveReminderText() {
     if (_isTodayCompleted) {
-      return 'Alhamdulillah, amalan hari ini terjaga! ✨';
+      return 'Alhamdulillah, amalan hari ini terjaga!';
     }
 
     final diff = daysInactive;
     if (diff == 0 || diff == 1) {
-      return 'Yuk sempatkan 1 amalan hari ini! ✨';
+      return 'Yuk sempatkan 1 amalan hari ini!';
     } else if (diff == 2) {
-      return '2 hari tanpa kabar... 🥺';
+      return '2 hari tanpa kabar...';
     } else if (diff == 3) {
-      return '3 hari menghilang... Qur\'an kangen nih 🥀';
+      return '3 hari menghilang... Qur\'an kangen nih';
     } else if (diff >= 4 && diff <= 9) {
-      return '$diff hari tanpa kabar... Masih ingat Kita 46.2? 😢';
+      return '$diff hari tanpa kabar... Masih ingat Kita 46.2?';
     } else if (diff >= 10 && diff <= 14) {
-      return '10 hari tanpa kabar... Yuk mulai lagi dari 1 ayat 🤲';
+      return '10 hari tanpa kabar... Yuk mulai lagi dari 1 ayat';
     } else {
-      return '15 hari tanpa kabar... Pintu kebaikan selalu terbuka ✨';
+      return '15 hari tanpa kabar... Pintu kebaikan selalu terbuka';
     }
   }
 

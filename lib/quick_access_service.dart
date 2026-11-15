@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'app_settings.dart';
 
 /// Represents a single Quick Access item pinned by the user.
 class QuickAccessItem {
@@ -38,11 +39,13 @@ class QuickAccessItem {
       case 'surah':
         return Icons.auto_stories;
       case 'doa':
-        return Icons.clean_hands;
+        return Icons.self_improvement_rounded;
       case 'sholat':
         return Icons.mosque;
       case 'asmaul_husna':
-        return Icons.bookmark_rounded;
+        return Icons.tag_rounded;
+      case 'pr13':
+        return Icons.spa_rounded;
       default:
         return Icons.star_rounded;
     }
@@ -50,17 +53,33 @@ class QuickAccessItem {
 
   /// Returns the accent color for the item type.
   Color get accentColor {
+    final isDark = AppSettings().isDarkMode;
+    if (isDark) {
+      switch (type) {
+        case 'surah':
+          return const Color(0xFFB2C8BA);
+        case 'doa':
+          return const Color(0xFFD2E0FB);
+        case 'sholat':
+          return const Color(0xFFFFE5E5);
+        case 'asmaul_husna':
+          return const Color(0xFFEADFB4);
+        default:
+          return const Color(0xFFB2C8BA);
+      }
+    }
+
     switch (type) {
       case 'surah':
-        return const Color(0xFFB2C8BA);
+        return const Color(0xFF1B6B46);
       case 'doa':
-        return const Color(0xFFD2E0FB);
+        return const Color(0xFF1D4ED8);
       case 'sholat':
-        return const Color(0xFFFFE5E5);
+        return const Color(0xFFBE123C);
       case 'asmaul_husna':
-        return const Color(0xFFEADFB4);
+        return const Color(0xFFB45309);
       default:
-        return const Color(0xFFB2C8BA);
+        return const Color(0xFF1B6B46);
     }
   }
 }

@@ -21,7 +21,17 @@ dependencies:
   video_player: ^2.10.1
   lottie: ^3.1.2
   google_fonts: ^8.1.0
+  webview_flutter: ^4.10.0
+  webview_flutter_android: ^4.12.0
+  webview_flutter_wkwebview: ^3.25.0
   home_widget: ^0.7.0
+  just_audio: ^0.9.40
+  just_audio_background: ^0.0.1-beta.15
+  connectivity_plus: ^6.0.5
+  http: ^1.2.0
+  path_provider: ^2.1.3
+  flutter_local_notifications: ^20.1.0
+  timezone: ^0.10.1
 
 dev_dependencies:
   flutter_test:
@@ -46,7 +56,10 @@ flutter:
     - assets/surah/
     - assets/list_surah.json
     - assets/images/
+    - assets/images/covermurotal/
+    - assets/images/masjid/
     - assets/videos/
+    - assets/videos/murotal/
     - "assets/PR 13/pr13.json"
     - "assets/Sholat sunnah/Sholatsunnah.json"
     - "assets/kumpulan doa/kumpulan_doa.json"

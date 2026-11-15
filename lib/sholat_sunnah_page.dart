@@ -15,10 +15,12 @@ class SholatSunnahPage extends StatefulWidget {
 class _SholatSunnahPageState extends State<SholatSunnahPage> {
   List _listSholat = [];
   bool _isLoading = true;
+  final AppSettings _settings = AppSettings();
 
-  final sageColor = const Color(0xFFB2C8BA);
-  final surfaceColor = const Color(0xFF242822);
-  final bgColor = const Color(0xFF1A1C19);
+  Color get sageColor => _settings.sageColor;
+  Color get surfaceColor => _settings.surfaceColor;
+  Color get bgColor => _settings.bgColor;
+  Color get textColor => _settings.textColor;
 
   Future<void> readJson() async {
     try {
@@ -40,22 +42,32 @@ class _SholatSunnahPageState extends State<SholatSunnahPage> {
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_onSettingsChange);
     readJson();
   }
 
   @override
+  void dispose() {
+    _settings.removeListener(_onSettingsChange);
+    super.dispose();
+  }
+
+  void _onSettingsChange() => setState(() {});
+
+  @override
   Widget build(BuildContext context) {
-    final settings = AppSettings();
+    final settings = _settings;
     final bg = bgColor;
     final surface = surfaceColor;
-    const textColor = Colors.white;
+    final text = textColor;
 
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
         title: Text('Sholat Sunnah',
-            style: TextStyle(fontWeight: FontWeight.w500, color: textColor)),
+            style: TextStyle(fontWeight: FontWeight.w600, color: text)),
         backgroundColor: bg,
+        foregroundColor: text,
         surfaceTintColor: Colors.transparent,
         centerTitle: true,
       ),
@@ -68,8 +80,12 @@ class _SholatSunnahPageState extends State<SholatSunnahPage> {
                 final item = _listSholat[index];
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
-                  child: Material(
+                  decoration: BoxDecoration(
                     color: surface,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
                     borderRadius: BorderRadius.circular(20),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
@@ -99,7 +115,7 @@ class _SholatSunnahPageState extends State<SholatSunnahPage> {
                                 color: sageColor.withOpacity(0.12),
                                 borderRadius: BorderRadius.circular(14),
                               ),
-                              child: Icon(Icons.wb_sunny_outlined,
+                              child: Icon(Icons.mosque_rounded,
                                   color: sageColor, size: 20),
                             ),
                             const SizedBox(width: 16),
@@ -109,11 +125,11 @@ class _SholatSunnahPageState extends State<SholatSunnahPage> {
                                 style: TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w500,
-                                    color: textColor),
+                                    color: text),
                               ),
                             ),
                             Icon(Icons.arrow_forward_ios_rounded,
-                                size: 13, color: textColor.withOpacity(0.2)),
+                                size: 14, color: text.withOpacity(0.2)),
                           ],
                         ),
                       ),

@@ -3,7 +3,9 @@
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'main.dart';
+import 'login_page.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -27,18 +29,22 @@ class _SplashScreenState extends State<SplashScreen>
     _lottieController = AnimationController(vsync: this);
     _lottieController.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
-        _navigateToHome();
+        _navigateToNextScreen();
       }
     });
   }
 
-  void _navigateToHome() {
+  void _navigateToNextScreen() {
     if (_hasNavigated || !mounted) return;
     _hasNavigated = true;
 
+    final currentUser = FirebaseAuth.instance.currentUser;
+    final Widget targetPage =
+        currentUser != null ? const HomePage() : const LoginPage();
+
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        pageBuilder: (_, __, ___) => const HomePage(),
+        pageBuilder: (_, __, ___) => targetPage,
         transitionDuration: const Duration(milliseconds: 600),
         transitionsBuilder: (_, animation, __, child) {
           // Transisi fade mulus
@@ -88,7 +94,7 @@ class _SplashScreenState extends State<SplashScreen>
             errorBuilder: (context, error, stackTrace) {
               debugPrint('Lottie error: $error');
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                _navigateToHome();
+                _navigateToNextScreen();
               });
               return const SizedBox.shrink();
             },

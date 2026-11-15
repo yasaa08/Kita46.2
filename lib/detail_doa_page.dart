@@ -62,9 +62,12 @@ class _DetailDoaPageState extends State<DetailDoaPage>
   double _lastScrollOffset = 0;
   final ScrollController _scrollController = ScrollController();
 
-  final sageColor = const Color(0xFFB2C8BA);
-  final surfaceColor = const Color(0xFF242822);
-  final bgColor = const Color(0xFF1A1C19);
+  final AppSettings _settings = AppSettings();
+
+  Color get sageColor => _settings.sageColor;
+  Color get surfaceColor => _settings.surfaceColor;
+  Color get bgColor => _settings.bgColor;
+  Color get textColor => _settings.textColor;
 
   int _currentVersionIndex = 0;
   late final List<Map<String, String>> _arabicVersions;
@@ -105,6 +108,7 @@ class _DetailDoaPageState extends State<DetailDoaPage>
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_onSettingsChange);
     StreakService().recordActivity('doa');
     _floatingBarController = AnimationController(
       vsync: this,
@@ -115,10 +119,23 @@ class _DetailDoaPageState extends State<DetailDoaPage>
     _initVersions();
   }
 
+  @override
+  void dispose() {
+    _settings.removeListener(_onSettingsChange);
+    _floatingBarVisible.dispose();
+    _floatingBarController.dispose();
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onSettingsChange() => setState(() {});
+
   void _initVersions() {
     _arabicVersions = _extractVersions(widget.doaData['arabic'] ?? '');
     _latinVersions = _extractVersions(widget.doaData['latin'] ?? '');
-    _translationVersions = _extractVersions(widget.doaData['translation'] ?? '');
+    _translationVersions =
+        _extractVersions(widget.doaData['translation'] ?? '');
     _notesVersions = _extractVersions(widget.doaData['notes'] ?? '');
 
     _maxVersionCount = [
@@ -126,39 +143,10 @@ class _DetailDoaPageState extends State<DetailDoaPage>
       _latinVersions.length,
       _translationVersions.length,
       _notesVersions.length,
-    ].fold(1, (a, b) => a > b ? a : b);
+    ].fold(0, (a, b) => a > b ? a : b);
 
-    _syncVersions(_arabicVersions, _maxVersionCount);
-    _syncVersions(_latinVersions, _maxVersionCount);
-    _syncVersions(_translationVersions, _maxVersionCount);
-    _syncVersions(_notesVersions, _maxVersionCount);
-
+    if (_maxVersionCount == 0) _maxVersionCount = 1;
     _currentVersionIndex = 0;
-  }
-
-  void _syncVersions(List<Map<String, String>> list, int targetCount) {
-    if (list.isEmpty) {
-      for (int i = 0; i < targetCount; i++) {
-        list.add({'version': '${i + 1}', 'content': ''});
-      }
-    } else {
-      final last = list.last;
-      while (list.length < targetCount) {
-        list.add({
-          'version': '${list.length + 1}',
-          'content': last['content'] ?? '',
-        });
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _floatingBarVisible.dispose();
-    _floatingBarController.dispose();
-    _scrollController.removeListener(_onScroll);
-    _scrollController.dispose();
-    super.dispose();
   }
 
   void _onScroll() {
@@ -178,21 +166,22 @@ class _DetailDoaPageState extends State<DetailDoaPage>
   Widget _buildVersionDropdown() {
     if (_maxVersionCount <= 1) return const SizedBox.shrink();
 
-    final items = List.generate(_maxVersionCount, (i) {
-      return DropdownMenuItem<int>(
-        value: i,
-        child: Text(
-          'Versi ${i + 1}',
-          style: TextStyle(
-            fontSize: 11,
-            color: i == _currentVersionIndex
-                ? sageColor
-                : Colors.white.withOpacity(0.85),
-            fontWeight: FontWeight.w500,
+    final List<DropdownMenuItem<int>> items = [];
+    for (int i = 0; i < _maxVersionCount; i++) {
+      items.add(
+        DropdownMenuItem<int>(
+          value: i,
+          child: Text(
+            'Versi ${i + 1}',
+            style: TextStyle(
+              fontSize: 12,
+              color: sageColor,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       );
-    });
+    }
 
     return Align(
       alignment: Alignment.centerLeft,
@@ -203,7 +192,7 @@ class _DetailDoaPageState extends State<DetailDoaPage>
         decoration: BoxDecoration(
           color: surfaceColor,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.white.withOpacity(0.08)),
+          border: Border.all(color: textColor.withOpacity(0.08)),
         ),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<int>(
@@ -211,9 +200,9 @@ class _DetailDoaPageState extends State<DetailDoaPage>
             items: items,
             isDense: true,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 12,
               color: sageColor,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w600,
             ),
             selectedItemBuilder: (context) {
               return List.generate(_maxVersionCount, (i) {
@@ -222,15 +211,15 @@ class _DetailDoaPageState extends State<DetailDoaPage>
                   child: Text(
                     'Versi ${i + 1}',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       color: sageColor,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 );
               });
             },
-            dropdownColor: const Color(0xFF2A2D27),
+            dropdownColor: surfaceColor,
             borderRadius: BorderRadius.circular(12),
             padding: EdgeInsets.zero,
             iconSize: 14,
@@ -252,10 +241,10 @@ class _DetailDoaPageState extends State<DetailDoaPage>
 
   @override
   Widget build(BuildContext context) {
-    final settings = AppSettings();
+    final settings = _settings;
     final bg = bgColor;
     final surface = surfaceColor;
-    const textColor = Colors.white;
+    final text = textColor;
 
     final String title = widget.doaData['title'] ?? 'Detail Doa';
 
@@ -287,9 +276,10 @@ class _DetailDoaPageState extends State<DetailDoaPage>
         title: Text(
           title,
           style: TextStyle(
-              fontWeight: FontWeight.w500, fontSize: 17, color: textColor),
+              fontWeight: FontWeight.w500, fontSize: 17, color: text),
         ),
         backgroundColor: bg,
+        foregroundColor: text,
         surfaceTintColor: Colors.transparent,
         centerTitle: true,
       ),
@@ -323,7 +313,7 @@ class _DetailDoaPageState extends State<DetailDoaPage>
                     latin,
                     style: TextStyle(
                         fontSize: 16,
-                        color: textColor,
+                        color: text,
                         fontWeight: FontWeight.w500,
                         height: 1.6),
                   ).animate().fadeIn(delay: 100.ms, duration: 400.ms),
@@ -335,7 +325,7 @@ class _DetailDoaPageState extends State<DetailDoaPage>
                   Text(
                     translation,
                     style: TextStyle(
-                        color: textColor.withOpacity(0.6),
+                        color: text.withOpacity(0.6),
                         fontSize: 15,
                         height: 1.5),
                   ).animate().fadeIn(delay: 200.ms, duration: 400.ms),
@@ -350,7 +340,7 @@ class _DetailDoaPageState extends State<DetailDoaPage>
                       color: surface,
                       borderRadius: BorderRadius.circular(24),
                       border: Border.all(
-                          color: Colors.white.withOpacity(0.05)),
+                          color: text.withOpacity(0.08)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,7 +361,7 @@ class _DetailDoaPageState extends State<DetailDoaPage>
                         Text(
                           notes,
                           style: TextStyle(
-                              color: textColor.withOpacity(0.7),
+                              color: text.withOpacity(0.7),
                               fontSize: 14,
                               height: 1.6),
                         ),
@@ -414,14 +404,15 @@ class _DetailDoaPageState extends State<DetailDoaPage>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 8),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2A2D27).withOpacity(0.97),
+                        color: (settings.isDarkMode ? const Color(0xFF2A2D27) : Colors.white).withOpacity(0.97),
                         borderRadius: BorderRadius.circular(100),
                         boxShadow: [
                           BoxShadow(
-                              color: Colors.black.withOpacity(0.2),
+                              color: (settings.isDarkMode ? Colors.black : Colors.black26).withOpacity(0.15),
                               blurRadius: 20,
                               offset: const Offset(0, 4)),
                         ],
+                        border: Border.all(color: text.withOpacity(0.08)),
                       ),
                       child: Row(
                         children: [
@@ -442,7 +433,7 @@ class _DetailDoaPageState extends State<DetailDoaPage>
                                   style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 12,
-                                      color: Colors.white),
+                                      color: text),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: TextAlign.center,
@@ -451,7 +442,7 @@ class _DetailDoaPageState extends State<DetailDoaPage>
                                   '${widget.currentIndex + 1} / ${widget.doaList.length}',
                                   style: TextStyle(
                                       fontSize: 10,
-                                      color: Colors.white38),
+                                      color: text.withOpacity(0.4)),
                                 ),
                               ],
                             ),

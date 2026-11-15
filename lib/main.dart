@@ -22,6 +22,12 @@ import 'asmaul_husna_page.dart';
 import 'pr13_page.dart';
 import 'sholat_sunnah_page.dart';
 import 'kumpulan_doa_page.dart';
+import 'murottal_page.dart';
+import 'prayer_time_service.dart';
+import 'prayer_notification_service.dart';
+import 'widgets/global_mini_player.dart';
+import 'widgets/top_notification.dart';
+export 'widgets/top_notification.dart';
 
 // Import Halaman Detail
 import 'detail_surah_page.dart';
@@ -29,16 +35,32 @@ import 'detail_sholat_page.dart';
 import 'detail_doa_page.dart';
 import 'pr13_detail_page.dart';
 import 'search_page.dart';
+import 'utils/search_helper.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await AppSettings().loadSettings();
+  await PrayerNotificationService().init();
+  try {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'com.kita462.quran.audio',
+      androidNotificationChannelName: 'Murottal Al-Qur\'an',
+      androidNotificationOngoing: true,
+      androidStopForegroundOnPause: true,
+      androidNotificationIcon: 'mipmap/launcher_icon',
+    );
+  } catch (e) {
+    debugPrint('[JustAudioBackground] init error: $e');
+  }
   runApp(const MyApp());
 }
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key});
+  static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   State<MyApp> createState() => _MyAppState();
 }
@@ -61,12 +83,16 @@ class _MyAppState extends State<MyApp> {
   void _onSettingsChange() => setState(() {});
 
   static const _sageColor = Color(0xFFB2C8BA);
+  static const _emeraldColor = Color(0xFF3F6A58);
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: MyApp.navigatorKey,
       title: 'Kita 46.2',
-      theme: ThemeData(
+      themeMode: _settings.themeMode,
+      // ── Dark Theme (existing) ──
+      darkTheme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
         colorScheme: ColorScheme.fromSeed(
@@ -78,9 +104,43 @@ class _MyAppState extends State<MyApp> {
         scaffoldBackgroundColor: const Color(0xFF1A1C19),
         fontFamily: 'Roboto',
       ),
+      // ── Light Theme ──
+      theme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.light,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF2D5A43),
+          brightness: Brightness.light,
+          surface: const Color(0xFFF8F7F2),
+          onSurface: const Color(0xFF1A1C19),
+        ),
+        scaffoldBackgroundColor: const Color(0xFFF8F7F2),
+        fontFamily: 'Roboto',
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFFF8F7F2),
+          foregroundColor: Color(0xFF1A1C19),
+          elevation: 0,
+        ),
+        cardTheme: CardThemeData(
+          color: const Color(0xFFFFFFFF),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFE8E7E0), width: 1),
+          ),
+        ),
+      ),
       home: const SplashScreen(),
       routes: {
         '/login': (context) => const LoginPage(),
+      },
+      builder: (context, child) {
+        return Stack(
+          children: [
+            if (child != null) child,
+            const GlobalMiniPlayer(),
+          ],
+        );
       },
       debugShowCheckedModeBanner: false,
     );
@@ -102,107 +162,6 @@ PageRoute buildSlideRoute(Widget page, {Offset begin = const Offset(1.0, 0.0)}) 
   );
 }
 
-Timer? _notifTimer;
-OverlayEntry? _activeNotif;
-
-void showTopNotification(BuildContext context, String message, {Color? bgColor}) {
-  _notifTimer?.cancel();
-  
-  if (_activeNotif != null && _activeNotif!.mounted) {
-    _activeNotif!.remove();
-  }
-  
-  _activeNotif = OverlayEntry(
-    builder: (_) => _TopNotifWidget(message: message, bgColor: bgColor),
-  );
-  Overlay.of(context).insert(_activeNotif!);
-  
-  _notifTimer = Timer(const Duration(seconds: 2), () {
-    if (_activeNotif != null && _activeNotif!.mounted) {
-      _activeNotif!.remove();
-      _activeNotif = null;
-    }
-  });
-}
-
-class _TopNotifWidget extends StatefulWidget {
-  final String message;
-  final Color? bgColor;
-  const _TopNotifWidget({required this.message, this.bgColor});
-  @override
-  State<_TopNotifWidget> createState() => _TopNotifWidgetState();
-}
-
-class _TopNotifWidgetState extends State<_TopNotifWidget>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _anim;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 400),
-    );
-    _anim = CurvedAnimation(parent: _ctrl, curve: Curves.elasticOut);
-    _ctrl.forward();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Positioned(
-      top: MediaQuery.of(context).padding.top + 60,
-      left: 40,
-      right: 40,
-      child: ScaleTransition(
-        scale: _anim,
-        child: Material(
-          color: Colors.transparent,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            decoration: BoxDecoration(
-              color: widget.bgColor ?? const Color(0xFFB2C8BA),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.3),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.check_circle_rounded,
-                    color: const Color(0xFF1A1C19), size: 20),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    widget.message,
-                    style: const TextStyle(
-                      color: Color(0xFF1A1C19),
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // ─── HomePage ─────────────────────────────────────────────────────────────────
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -215,7 +174,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   late AnimationController _settingsController;
   final AppSettings _settings = AppSettings();
   final QuickAccessService _quickAccess = QuickAccessService();
+  final PrayerTimeService _prayerService = PrayerTimeService();
+  final PrayerNotificationService _prayerNotifService = PrayerNotificationService();
+  final PageController _headerPageCtrl = PageController();
+  int _headerPageIndex = 0;
   StreamSubscription<Uri?>? _widgetClickSub;
+  Timer? _countdownTimer;
 
   @override
   void initState() {
@@ -225,6 +189,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _settings.addListener(_onSettingsChange);
     _quickAccess.addListener(_onQuickAccessChange);
     _quickAccess.loadItems();
+    _prayerService.addListener(_onPrayerChange);
+    _prayerService.init();
+    _prayerNotifService.addListener(_onPrayerNotifChange);
+    _prayerNotifService.loadSettings();
     StreakService().loadStreak();
     _settingsController = AnimationController(
       duration: const Duration(milliseconds: 500),
@@ -236,6 +204,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
     // Widget click navigation — warm start (app already running)
     _widgetClickSub = WidgetService.widgetClicked.listen(_handleWidgetClick);
+
+    // Prayer countdown refresh every second
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -243,12 +216,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _settingsController.dispose();
     _settings.removeListener(_onSettingsChange);
     _quickAccess.removeListener(_onQuickAccessChange);
+    _prayerService.removeListener(_onPrayerChange);
+    _prayerNotifService.removeListener(_onPrayerNotifChange);
+    _headerPageCtrl.dispose();
     _widgetClickSub?.cancel();
+    _countdownTimer?.cancel();
     super.dispose();
   }
 
   void _onSettingsChange() => setState(() {});
   void _onQuickAccessChange() => setState(() {});
+  void _onPrayerChange() => setState(() {});
+  void _onPrayerNotifChange() => setState(() {});
 
   // ─── Widget Click Navigation ──────────────────────────────────────────────
 
@@ -342,13 +321,13 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       {
         'title': "PR 13",
         'type': 'Menu',
-        'icon': Icons.fingerprint,
+        'icon': Icons.spa_rounded,
         'page': const Pr13Page()
       },
       {
         'title': "Asmaul Husna",
         'type': 'Menu',
-        'icon': Icons.bookmark_rounded,
+        'icon': Icons.tag_rounded,
         'page': const AsmaulHusnaPage()
       },
       {
@@ -360,7 +339,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       {
         'title': "Kumpulan Doa",
         'type': 'Menu',
-        'icon': Icons.clean_hands,
+        'icon': Icons.self_improvement_rounded,
         'page': const KumpulanDoaPage()
       },
     ]);
@@ -370,9 +349,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         final res = await rootBundle.loadString('assets/list_surah.json');
         final List list = json.decode(res);
         for (var s in list) {
+          final surahName =
+              (s['name'] ?? s['name_latin'] ?? 'Surah').toString();
           _searchData.add({
-            'title': s['name_latin'] ?? s['name'] ?? 'Surah',
-            'searchKey': "surah ${s['number']} ${s['name_latin']}",
+            'title': surahName,
+            'searchKey': "surah ${s['number']} $surahName",
             'type': 'Surah',
             'icon': Icons.auto_stories,
             'data': s
@@ -401,7 +382,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           _searchData.add({
             'title': pr['title'] ?? 'PR 13',
             'type': 'PR 13',
-            'icon': Icons.fingerprint,
+            'icon': Icons.spa_rounded,
             'data': pr
           });
         }
@@ -415,7 +396,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           _searchData.add({
             'title': d['title'] ?? 'Doa',
             'type': 'Doa',
-            'icon': Icons.clean_hands_outlined,
+            'icon': Icons.self_improvement_rounded,
             'data': d
           });
         }
@@ -457,213 +438,75 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final sageColor = const Color(0xFFB2C8BA);
-    final bgColor = const Color(0xFF1A1C19);
-    final surfaceColor = const Color(0xFF242822);
-    final textColor = Colors.white;
+    final sageColor = _settings.sageColor;
+    final bgColor = _settings.bgColor;
+    final surfaceColor = _settings.surfaceColor;
+    final textColor = _settings.textColor;
+
+    final mosqueTheme = _prayerService.getCurrentMosqueTheme();
+    final nextPrayer = _prayerService.getNextPrayer();
 
     return Scaffold(
       backgroundColor: bgColor,
-      appBar: AppBar(
-        backgroundColor: bgColor,
-        surfaceTintColor: Colors.transparent,
-        automaticallyImplyLeading: false,
-        title: GestureDetector(
-          onTap: () {
-            if (_settings.hapticEnabled) HapticFeedback.lightImpact();
-            Navigator.push(
-              context,
-              buildSlideRoute(SearchPage(searchData: _searchData)),
-            );
-          },
-          child: Container(
-            height: 42,
-            decoration: BoxDecoration(
-              color: surfaceColor,
-              borderRadius: BorderRadius.circular(21),
-              border: Border.all(color: sageColor.withOpacity(0.15), width: 1),
-            ),
-            child: Row(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Icon(Icons.search_rounded, color: sageColor.withOpacity(0.8), size: 18),
-                ),
-                Text('Cari surah, doa...',
-                    style: TextStyle(color: textColor.withOpacity(0.4), fontSize: 13)),
-              ],
+      body: CustomScrollView(
+        slivers: [
+          // Dynamic Mosque Header with Carousel
+          SliverToBoxAdapter(
+            child: _buildHeaderCarousel(
+              context: context,
+              sageColor: sageColor,
+              surfaceColor: surfaceColor,
+              bgColor: bgColor,
+              textColor: textColor,
+              theme: mosqueTheme,
+              nextPrayer: nextPrayer,
             ),
           ),
-        ),
-        actions: [
-          // Settings Icon
-          IconButton(
-            icon: RotationTransition(
-                turns: _settingsController,
-                child: const Icon(Icons.settings_outlined)),
-            onPressed: () async {
-              if (_settings.hapticEnabled) HapticFeedback.lightImpact();
-              _settingsController.forward(from: 0.0);
-              await Future.delayed(const Duration(milliseconds: 250));
-              if (mounted) {
-                Navigator.push(
-                    context, buildSlideRoute(const SettingsPage()));
-              }
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 16),
 
-                  // Greeting
-                  _getGreeting(textColor.withOpacity(0.5))
-                      .animate()
-                      .fadeIn(duration: 400.ms),
+          // Main Body Content
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                const SizedBox(height: 18),
 
-                  const SizedBox(height: 6),
-
-                  Text(
-                    _getSubGreeting(),
-                    style: TextStyle(
-                        color: textColor,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600),
-                  ).animate().fadeIn(delay: 100.ms, duration: 400.ms),
-
-                  const SizedBox(height: 24),
-
-                  // Riwayat Widget
-                  StreamBuilder<DocumentSnapshot>(
-                    stream: DatabaseService().userHistory,
-                    builder: (context, snapshot) {
-                      final user = FirebaseAuth.instance.currentUser;
-                      if (user == null || user.isAnonymous) {
-                        return _buildGuestHistory(sageColor, surfaceColor, textColor);
-                      }
-                      if (!snapshot.hasData || !snapshot.data!.exists) {
-                        return _buildPlaceholderHistory(surfaceColor, textColor);
-                      }
-
-                      var data = snapshot.data!.data() as Map<String, dynamic>? ?? {};
-                      var surahDataRaw = data['last_read_surah'];
-                      int lastSurahNum = surahDataRaw is Map ? (surahDataRaw['number'] ?? 0) : 0;
-                      String surahName = surahDataRaw is Map ? (surahDataRaw['name'] ?? "-") : "-";
-                      int lastAyah = surahDataRaw is Map ? (surahDataRaw['ayah'] ?? 0) : 0;
-                      String lastPrTitle = data['last_pr13_title'] ?? '-';
-                      int lastCount = (data['last_pr13_count'] ?? 0).toInt();
-
-                      return Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                            color: const Color(0xFFDDE5D9),
-                            borderRadius: BorderRadius.circular(28)),
-                        child: IntrinsicHeight(
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: _historySubCard(
-                                    "QURAN",
-                                    lastAyah > 0 ? "$surahName: $lastAyah" : surahName,
-                                    "Lanjut Baca",
-                                    Icons.auto_stories,
-                                    surfaceColor,
-                                    const Color(0xFF1A1C19), () {
-                                  if (lastSurahNum > 0) {
-                                    Navigator.push(
-                                        context,
-                                        buildSlideRoute(DetailSurahPage(
-                                            surahNumber: lastSurahNum,
-                                            surahName: surahName,
-                                            revelation: '')));
-                                  }
-                                }),
-                              ),
-                              Container(
-                                  width: 1,
-                                  color: Colors.black12,
-                                  margin: const EdgeInsets.symmetric(horizontal: 16)),
-                              Expanded(
-                                child: _historySubCard(
-                                    "PR 13",
-                                    lastPrTitle,
-                                    "Count: ${lastCount}x",
-                                    Icons.fingerprint,
-                                    surfaceColor,
-                                    const Color(0xFF1A1C19), () {
-                                  if (lastPrTitle != '-') {
-                                    final prMatch = _searchData.firstWhere(
-                                        (item) =>
-                                            item['type'] == 'PR 13' &&
-                                            item['title'] == lastPrTitle,
-                                        orElse: () => {});
-                                    if (prMatch.isNotEmpty) {
-                                      Navigator.push(
-                                          context,
-                                          buildSlideRoute(Pr13DetailPage(
-                                              doaData: prMatch['data'],
-                                              initialCount: lastCount)));
-                                    }
-                                  }
-                                }),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ).animate().fadeIn(delay: 200.ms, duration: 500.ms).slideY(begin: 0.1);
-                    },
+                // Adzan Onboarding Prompt Banner
+                if (_prayerNotifService.showAdzanPrompt) ...[
+                  _buildAdzanPromptBanner(
+                    context: context,
+                    sageColor: sageColor,
+                    surfaceColor: surfaceColor,
+                    textColor: textColor,
                   ),
-
-                  const SizedBox(height: 24),
-
-                  // Menu Grid
-                  Text(
-                    "Menu",
-                    style: TextStyle(
-                      color: textColor.withOpacity(0.5),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  GridView.count(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 2.2,
-                    children: [
-                      _buildMenuTile(context, "Qur'an", Icons.book,
-                          const Color(0xFFB2C8BA), const DaftarSurahPage(), surfaceColor, 0),
-                      _buildMenuTile(context, "PR 13", Icons.fingerprint,
-                          const Color(0xFFCDE8E5), const Pr13Page(), surfaceColor, 1),
-                      _buildMenuTile(context, "Asmaul Husna", Icons.bookmark_rounded,
-                          const Color(0xFFEADFB4), const AsmaulHusnaPage(), surfaceColor, 2),
-                      _buildMenuTile(context, "Sholat Sunnah", Icons.mosque,
-                          const Color(0xFFFFE5E5), const SholatSunnahPage(), surfaceColor, 3),
-                      _buildMenuTile(context, "Kumpulan Doa", Icons.clean_hands,
-                          const Color(0xFFD2E0FB), const KumpulanDoaPage(), surfaceColor, 4),
-                    ],
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // Quick Access Section
-                  _buildQuickAccessSection(sageColor, surfaceColor, textColor),
-
-                  const SizedBox(height: 120),
+                  const SizedBox(height: 18),
                 ],
-              ),
+
+                // Menu Section Title
+                Row(
+                  children: [
+                    Text(
+                      "Menu",
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // Bento Tile Box Menu (Opsi 3)
+                _buildBentoGridMenu(context, sageColor, surfaceColor, textColor),
+
+                const SizedBox(height: 28),
+
+                // Quick Access Section
+                _buildQuickAccessSection(sageColor, surfaceColor, textColor),
+
+                const SizedBox(height: 120),
+              ]),
             ),
           ),
         ],
@@ -681,31 +524,1171 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           }
         },
         backgroundColor: surfaceColor,
+        elevation: _settings.isDarkMode ? 0 : 2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: _settings.isDarkMode
+                ? sageColor.withOpacity(0.2)
+                : const Color(0xFFE8E7E0),
+            width: 1,
+          ),
+        ),
         icon: Icon(Icons.chat_bubble_outline_rounded, color: sageColor, size: 20),
-        label: Text("Saran", style: TextStyle(color: sageColor, fontSize: 13)),
+        label: Text("Saran",
+            style: TextStyle(
+                color: sageColor, fontSize: 13, fontWeight: FontWeight.bold)),
       ),
+    );
+  }
+
+  // ─── Header Carousel & Slides ───────────────────────────────────────────────
+
+  Widget _buildHeaderCarousel({
+    required BuildContext context,
+    required Color sageColor,
+    required Color surfaceColor,
+    required Color bgColor,
+    required Color textColor,
+    required MosqueThemeData theme,
+    required Map<String, String> nextPrayer,
+  }) {
+    final isDark = _settings.isDarkMode;
+
+    return SizedBox(
+      height: 335,
+      width: double.infinity,
+      child: Stack(
+        children: [
+          // 1. Mosque Background Photo
+          Positioned.fill(
+            child: Image.asset(
+              theme.assetPath,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Image.asset(
+                'assets/images/BaitulMunir.jpg',
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                  color: isDark ? const Color(0xFF1E2822) : const Color(0xFF3B5E4B),
+                ),
+              ),
+            ),
+          ),
+
+          // 2. High-Contrast Gradient Scrim (Identical model for both modes)
+          Positioned.fill(
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withOpacity(0.45),
+                    Colors.black.withOpacity(0.30),
+                    Colors.black.withOpacity(0.65),
+                    bgColor,
+                  ],
+                  stops: const [0.0, 0.4, 0.8, 1.0],
+                ),
+              ),
+            ),
+          ),
+
+          // 2. Content overlay
+          SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                const SizedBox(height: 8),
+
+                // Top Bar: Search Bar + Settings Icon
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      // Search Bar Glassmorphism / Milk Card
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () {
+                            if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+                            Navigator.push(
+                              context,
+                              buildSlideRoute(SearchPage(searchData: _searchData)),
+                            );
+                          },
+                          child: Container(
+                            height: 44,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? surfaceColor.withOpacity(0.7)
+                                  : Colors.white.withOpacity(0.92),
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: isDark
+                                    ? sageColor.withOpacity(0.25)
+                                    : const Color(0xFFE2E0D8),
+                                width: 1,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(isDark ? 0.2 : 0.08),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.search_rounded,
+                                    color: sageColor, size: 20),
+                                const SizedBox(width: 10),
+                                Text(
+                                  'Cari surah, doa...',
+                                  style: TextStyle(
+                                    color: isDark
+                                        ? textColor.withOpacity(0.6)
+                                        : const Color(0xFF555952),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+
+                      // Settings Button
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? surfaceColor.withOpacity(0.7)
+                              : Colors.white.withOpacity(0.92),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isDark
+                                ? sageColor.withOpacity(0.25)
+                                : const Color(0xFFE2E0D8),
+                            width: 1,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(isDark ? 0.2 : 0.08),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          icon: RotationTransition(
+                            turns: _settingsController,
+                            child: Icon(
+                              Icons.settings_outlined,
+                              color: isDark
+                                  ? textColor.withOpacity(0.9)
+                                  : const Color(0xFF222620),
+                              size: 20,
+                            ),
+                          ),
+                          onPressed: () async {
+                            if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+                            _settingsController.forward(from: 0.0);
+                            await Future.delayed(const Duration(milliseconds: 250));
+                            if (mounted) {
+                              Navigator.push(
+                                context,
+                                buildSlideRoute(const SettingsPage()),
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                // Carousel PageView (Slide 1: Jadwal Sholat & Slide 2: Riwayat)
+                Expanded(
+                  child: PageView(
+                    controller: _headerPageCtrl,
+                    onPageChanged: (idx) {
+                      setState(() {
+                        _headerPageIndex = idx;
+                      });
+                    },
+                    children: [
+                      // Slide 1: Sholat & Hijriyah
+                      _buildPrayerSlide(
+                        sageColor: sageColor,
+                        surfaceColor: surfaceColor,
+                        textColor: textColor,
+                        theme: theme,
+                        nextPrayer: nextPrayer,
+                      ),
+
+                      // Slide 2: Riwayat
+                      _buildHistorySlide(
+                        sageColor: sageColor,
+                        surfaceColor: surfaceColor,
+                        textColor: textColor,
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 6),
+
+                // 2 Dots Indicator
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(2, (idx) {
+                    final isActive = _headerPageIndex == idx;
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 250),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: isActive ? 22 : 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: isActive
+                            ? sageColor
+                            : Colors.white24,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    );
+                  }),
+                ),
+
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPrayerSlide({
+    required Color sageColor,
+    required Color surfaceColor,
+    required Color textColor,
+    required MosqueThemeData theme,
+    required Map<String, String> nextPrayer,
+  }) {
+    final formattedCountdown = _prayerService.getFormattedCountdown();
+    final hijriDate = _prayerService.getHijriDateString();
+    final cityName = _prayerService.selectedCity.name;
+    final provinceName = _prayerService.selectedCity.province;
+    final prayerName = nextPrayer['name'] ?? 'Subuh';
+    final prayerTime = nextPrayer['time'] ?? '04:40';
+    final progress = _prayerService.getProgressToNextPrayer();
+    const textShadows = [
+      Shadow(
+        color: Color(0xCC000000),
+        blurRadius: 6,
+        offset: Offset(0, 1),
+      ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          // ── 1. Top Row: Tanggal & Lokasi (Sejajar, Clean, Tanpa Kotak Pil) ──
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // Tanggal Hijriyah
+              Flexible(
+                child: Text(
+                  hijriDate,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.2,
+                    shadows: textShadows,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              // Lokasi Kota + Dropdown (Teks Clean)
+              GestureDetector(
+                onTap: () {
+                  if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+                  _showCityPickerModal(sageColor, surfaceColor, textColor);
+                },
+                behavior: HitTestBehavior.opaque,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.location_on_rounded,
+                      size: 14,
+                      color: sageColor,
+                      shadows: textShadows,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      provinceName.isNotEmpty ? '$cityName, $provinceName' : cityName,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        shadows: textShadows,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 16,
+                      color: Colors.white,
+                      shadows: textShadows,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          // ── 2. Middle: Nama Sholat & Jam Sholat (Besar) ──
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                prayerName,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.3,
+                  shadows: textShadows,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                prayerTime,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 42,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: -1.0,
+                  height: 1.05,
+                  shadows: [
+                    Shadow(
+                      color: Color(0xE6000000),
+                      blurRadius: 10,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          // ── 3. Bottom: Countdown (Ukuran Medium di Atas Garis) & Garis Progress Bar ──
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Countdown di Atas Garis (Ukuran Medium)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.timer_outlined,
+                    size: 14,
+                    color: sageColor,
+                    shadows: textShadows,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    formattedCountdown,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.4,
+                      shadows: textShadows,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'lagi',
+                    style: TextStyle(
+                      color: sageColor,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      shadows: textShadows,
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 8),
+
+              // Garis Progress Bar (Di Bawah Countdown)
+              Container(
+                height: 4,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.25),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: progress.clamp(0.01, 1.0),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: sageColor,
+                      borderRadius: BorderRadius.circular(4),
+                      boxShadow: [
+                        BoxShadow(
+                          color: sageColor.withOpacity(0.5),
+                          blurRadius: 4,
+                          spreadRadius: 0.5,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHistorySlide({
+    required Color sageColor,
+    required Color surfaceColor,
+    required Color textColor,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      child: StreamBuilder<DocumentSnapshot>(
+        stream: DatabaseService().userHistory,
+        builder: (context, snapshot) {
+          final user = FirebaseAuth.instance.currentUser;
+          if (user == null || user.isAnonymous) {
+            return _buildGuestCarouselHistory(sageColor, surfaceColor, textColor);
+          }
+          if (!snapshot.hasData || !snapshot.data!.exists) {
+            return _buildPlaceholderCarouselHistory(surfaceColor, textColor);
+          }
+
+          var data = snapshot.data!.data() as Map<String, dynamic>? ?? {};
+          var surahDataRaw = data['last_read_surah'];
+          int lastSurahNum =
+              surahDataRaw is Map ? (surahDataRaw['number'] ?? 0) : 0;
+          String surahName =
+              surahDataRaw is Map ? (surahDataRaw['name'] ?? "-") : "-";
+          int lastAyah =
+              surahDataRaw is Map ? (surahDataRaw['ayah'] ?? 0) : 0;
+          String lastPrTitle = data['last_pr13_title'] ?? '-';
+          int rawPrCount = (data['last_pr13_count'] ?? 0).toInt();
+          String? lastPrDate = data['last_pr13_date'] as String?;
+          final now = DateTime.now();
+          final today = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+          int lastCount = (lastPrDate == today) ? rawPrCount : 0;
+
+          final isDark = _settings.isDarkMode;
+
+          return Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: isDark ? surfaceColor.withOpacity(0.85) : Colors.white.withOpacity(0.95),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: isDark ? sageColor.withOpacity(0.25) : const Color(0xFFE2E0D8),
+                width: 1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(isDark ? 0.2 : 0.08),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.history_rounded, size: 14, color: sageColor),
+                    const SizedBox(width: 6),
+                    Text(
+                      "RIWAYAT TERAKHIR",
+                      style: TextStyle(
+                        color: sageColor,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _historySubCard(
+                        "AL-QUR'AN",
+                        lastAyah > 0 ? "$surahName: $lastAyah" : surahName,
+                        "Lanjut Baca →",
+                        Icons.auto_stories,
+                        surfaceColor,
+                        textColor,
+                        sageColor,
+                        () {
+                          if (lastSurahNum > 0) {
+                            Navigator.push(
+                              context,
+                              buildSlideRoute(DetailSurahPage(
+                                surahNumber: lastSurahNum,
+                                surahName: surahName,
+                                revelation: '',
+                              )),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                    Container(
+                      width: 1,
+                      height: 55,
+                      color: textColor.withOpacity(0.12),
+                      margin: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    Expanded(
+                      child: _historySubCard(
+                        "PR 13",
+                        lastPrTitle,
+                        "Count: ${lastCount}x →",
+                        Icons.spa_rounded,
+                        surfaceColor,
+                        textColor,
+                        sageColor,
+                        () {
+                          if (lastPrTitle != '-') {
+                            final prMatch = _searchData.firstWhere(
+                              (item) =>
+                                  item['type'] == 'PR 13' &&
+                                  item['title'] == lastPrTitle,
+                              orElse: () => {},
+                            );
+                            if (prMatch.isNotEmpty) {
+                              Navigator.push(
+                                context,
+                                buildSlideRoute(Pr13DetailPage(
+                                  doaData: prMatch['data'],
+                                  initialCount: lastCount,
+                                )),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildGuestCarouselHistory(
+      Color sageColor, Color surfaceColor, Color textColor) {
+    final isDark = _settings.isDarkMode;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? surfaceColor.withOpacity(0.85) : Colors.white.withOpacity(0.95),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: isDark ? sageColor.withOpacity(0.2) : const Color(0xFFE2E0D8),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(isDark ? 0.2 : 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: sageColor.withOpacity(0.15),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(Icons.person_outline_rounded, color: sageColor, size: 20),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  "Mode Tamu",
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: textColor,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  "Login untuk menyimpan riwayat otomatis",
+                  style: TextStyle(
+                    color: isDark ? textColor.withOpacity(0.5) : const Color(0xFF5A5F56),
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () {
+              if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+              Navigator.push(context, buildSlideRoute(const LoginPage()));
+            },
+            style: TextButton.styleFrom(
+              foregroundColor: sageColor,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
+            child: const Text("Login",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlaceholderCarouselHistory(
+      Color surfaceColor, Color textColor) {
+    final isDark = _settings.isDarkMode;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? surfaceColor.withOpacity(0.85) : Colors.white.withOpacity(0.95),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: isDark ? Colors.white12 : const Color(0xFFE2E0D8),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(isDark ? 0.2 : 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.auto_stories_outlined,
+                color: isDark ? textColor.withOpacity(0.3) : const Color(0xFF888B84), size: 20),
+            const SizedBox(width: 10),
+            Text(
+              "Belum ada riwayat bacaan",
+              style: TextStyle(
+                color: isDark ? textColor.withOpacity(0.4) : const Color(0xFF6B7066),
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ─── Adzan Onboarding Prompt Banner ──────────────────────────────────────────
+  Widget _buildAdzanPromptBanner({
+    required BuildContext context,
+    required Color sageColor,
+    required Color surfaceColor,
+    required Color textColor,
+  }) {
+    final isDark = _settings.isDarkMode;
+    final primaryBtnBg = isDark ? sageColor : const Color(0xFF1E3A2F);
+    final primaryBtnText = isDark ? const Color(0xFF1A1C19) : Colors.white;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? sageColor.withOpacity(0.18) : const Color(0xFFE2E0D8),
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(isDark ? 0.2 : 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: sageColor.withOpacity(0.15),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.notifications_active_outlined,
+              color: isDark ? sageColor : const Color(0xFF1E3A2F),
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  "Aktifkan Adzan?",
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  "Dapatkan pengingat waktu sholat.",
+                  style: TextStyle(
+                    color: textColor.withOpacity(0.6),
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            icon: Icon(
+              Icons.close_rounded,
+              color: textColor.withOpacity(0.4),
+              size: 18,
+            ),
+            onPressed: () {
+              if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+              _prayerNotifService.dismissPrompt();
+            },
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            onTap: () async {
+              if (_settings.hapticEnabled) HapticFeedback.mediumImpact();
+              final granted = await _prayerNotifService.enableFromPrompt();
+              if (context.mounted) {
+                showTopNotification(
+                  context,
+                  granted
+                      ? "Pengingat sholat diaktifkan"
+                      : "Pengingat sholat diaktifkan (periksa izin notifikasi sistem)",
+                );
+              }
+            },
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: primaryBtnBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                "Aktifkan",
+                style: TextStyle(
+                  color: primaryBtnText,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─── Bento Tile Box Menu (Opsi 3) ──────────────────────────────────────────
+
+  Widget _buildBentoGridMenu(
+      BuildContext context, Color sage, Color surface, Color textColor) {
+    final menuItems = [
+      {
+        'title': "Al-Qur'an",
+        'icon': Icons.menu_book_rounded,
+        'color': sage,
+        'page': const DaftarSurahPage(),
+      },
+      {
+        'title': "PR 13",
+        'icon': Icons.spa_rounded,
+        'color': sage,
+        'page': const Pr13Page(),
+      },
+      {
+        'title': "Doa Harian",
+        'icon': Icons.self_improvement_rounded,
+        'color': sage,
+        'page': const KumpulanDoaPage(),
+      },
+      {
+        'title': "Asmaul Husna",
+        'icon': Icons.tag_rounded,
+        'color': sage,
+        'page': const AsmaulHusnaPage(),
+      },
+      {
+        'title': "Sholat Sunnah",
+        'icon': Icons.mosque_rounded,
+        'color': sage,
+        'page': const SholatSunnahPage(),
+      },
+      {
+        'title': "Murottal",
+        'icon': Icons.headphones_rounded,
+        'color': sage,
+        'page': const MurottalPage(),
+      },
+    ];
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _buildBentoTile(
+                context: context,
+                item: menuItems[0],
+                surfaceColor: surface,
+                textColor: textColor,
+                index: 0,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildBentoTile(
+                context: context,
+                item: menuItems[1],
+                surfaceColor: surface,
+                textColor: textColor,
+                index: 1,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildBentoTile(
+                context: context,
+                item: menuItems[2],
+                surfaceColor: surface,
+                textColor: textColor,
+                index: 2,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _buildBentoTile(
+                context: context,
+                item: menuItems[3],
+                surfaceColor: surface,
+                textColor: textColor,
+                index: 3,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildBentoTile(
+                context: context,
+                item: menuItems[4],
+                surfaceColor: surface,
+                textColor: textColor,
+                index: 4,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildBentoTile(
+                context: context,
+                item: menuItems[5],
+                surfaceColor: surface,
+                textColor: textColor,
+                index: 5,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBentoTile({
+    required BuildContext context,
+    required Map<String, dynamic> item,
+    required Color surfaceColor,
+    required Color textColor,
+    required int index,
+  }) {
+    final title = item['title'] as String;
+    final icon = item['icon'] as IconData;
+    final color = item['color'] as Color;
+    final page = item['page'] as Widget;
+    final isDark = _settings.isDarkMode;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark ? color.withOpacity(0.18) : const Color(0xFFE8E7E0),
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: isDark
+                ? Colors.black.withOpacity(0.25)
+                : const Color(0x0C000000),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () {
+            if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+            Navigator.push(context, buildSlideRoute(page));
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(isDark ? 0.12 : 0.09),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: color.withOpacity(isDark ? 0.2 : 0.15),
+                      width: 1,
+                    ),
+                  ),
+                  child: Icon(icon, color: color, size: 22),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.1,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    )
+        .animate(delay: Duration(milliseconds: 60 + index * 35))
+        .fadeIn(duration: 300.ms)
+        .scale(begin: const Offset(0.92, 0.92), curve: Curves.easeOutBack);
+  }
+
+  // ─── Modal Pilih Kota (Tanpa GPS) ──────────────────────────────────────────
+
+  void _showCityPickerModal(Color sage, Color surface, Color textColor) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) {
+        String query = '';
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final filtered = PrayerTimeService.supportedCities.where((c) {
+              return c.name.toLowerCase().contains(query.toLowerCase()) ||
+                  c.province.toLowerCase().contains(query.toLowerCase());
+            }).toList();
+
+            return SafeArea(
+              child: Container(
+                height: MediaQuery.of(context).size.height * 0.7,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: Column(
+                  children: [
+                    // Handle indicator
+                    Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: textColor.withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Header Title
+                    Row(
+                      children: [
+                        Icon(Icons.location_on_rounded, color: sage, size: 22),
+                        const SizedBox(width: 10),
+                        Text(
+                          "Pilih Kota Jadwal Sholat",
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: textColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Search field
+                    TextField(
+                      onChanged: (val) {
+                        setModalState(() {
+                          query = val;
+                        });
+                      },
+                      style: TextStyle(color: textColor, fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: "Cari nama kota / provinsi...",
+                        hintStyle: TextStyle(
+                          color: textColor.withOpacity(0.4),
+                          fontSize: 13,
+                        ),
+                        prefixIcon:
+                            Icon(Icons.search_rounded, color: sage, size: 18),
+                        filled: true,
+                        fillColor: Colors.black.withOpacity(0.2),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide(color: sage.withOpacity(0.2)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide(color: sage.withOpacity(0.2)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide(color: sage),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // City List
+                    Expanded(
+                      child: ListView.separated(
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => Divider(
+                          color: textColor.withOpacity(0.06),
+                          height: 1,
+                        ),
+                        itemBuilder: (context, i) {
+                          final city = filtered[i];
+                          final isSelected =
+                              city.name == _prayerService.selectedCity.name;
+
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            title: Text(
+                              city.name,
+                              style: TextStyle(
+                                color: isSelected ? sage : textColor,
+                                fontWeight: isSelected
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
+                                fontSize: 14,
+                              ),
+                            ),
+                            subtitle: Text(
+                              city.province,
+                              style: TextStyle(
+                                color: textColor.withOpacity(0.4),
+                                fontSize: 12,
+                              ),
+                            ),
+                            trailing: isSelected
+                                ? Icon(Icons.check_circle_rounded,
+                                    color: sage, size: 20)
+                                : null,
+                            onTap: () {
+                              if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+                              _prayerService.setCity(city);
+                              Navigator.pop(ctx);
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
   // ─── Helpers ────────────────────────────────────────────────────────────────
 
-  Widget _buildPlaceholderHistory(Color surface, Color textColor) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-          color: surface, borderRadius: BorderRadius.circular(28)),
-      child: Row(children: [
-        Icon(Icons.auto_stories_outlined,
-            color: textColor.withOpacity(0.2)),
-        const SizedBox(width: 12),
-        Text("Belum ada riwayat",
-            style: TextStyle(color: textColor.withOpacity(0.3)))
-      ]),
-    );
-  }
-
   Widget _historySubCard(String label, String title, String sub,
-      IconData icon, Color cardColor, Color textColor, VoidCallback onTap) {
+      IconData icon, Color cardColor, Color textColor, Color sageColor, VoidCallback onTap) {
     return InkWell(
       onTap: () {
         if (_settings.hapticEnabled) HapticFeedback.lightImpact();
@@ -713,61 +1696,30 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       },
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Icon(icon, color: textColor.withOpacity(0.5), size: 14),
+          Icon(icon, color: _settings.isDarkMode ? textColor.withOpacity(0.5) : const Color(0xFF5A5F56), size: 14),
           const SizedBox(width: 6),
           Text(label,
               style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
-                  color: textColor.withOpacity(0.6))),
+                  color: _settings.isDarkMode ? textColor.withOpacity(0.6) : const Color(0xFF5A5F56))),
         ]),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(title,
             style: TextStyle(
-                color: textColor.withOpacity(0.85),
-                fontSize: 15,
+                color: textColor,
+                fontSize: 14,
                 fontWeight: FontWeight.bold),
             maxLines: 1,
             overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 2),
         Text(sub,
-            style: TextStyle(color: textColor.withOpacity(0.45), fontSize: 10)),
+            style: TextStyle(
+                color: sageColor,
+                fontSize: 11,
+                fontWeight: FontWeight.w600)),
       ]),
     );
-  }
-
-  Widget _buildMenuTile(BuildContext context, String title, IconData icon,
-      Color color, Widget page, Color surfaceColor, int index) {
-    return GestureDetector(
-      onTap: () {
-        if (_settings.hapticEnabled) HapticFeedback.lightImpact();
-        Navigator.push(context, buildSlideRoute(page));
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(
-            color: surfaceColor,
-            borderRadius: BorderRadius.circular(24)),
-        child: Row(children: [
-          Hero(
-              tag: 'icon_$title',
-              child: CircleAvatar(
-                  backgroundColor: color.withOpacity(0.2),
-                  radius: 18,
-                  child: Icon(icon, color: color, size: 18))),
-          const SizedBox(width: 12),
-          Expanded(
-              child: Text(title,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w500, fontSize: 13),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis)),
-        ]),
-      ),
-    )
-        .animate(delay: Duration(milliseconds: 300 + index * 80))
-        .fadeIn(duration: 400.ms)
-        .slideX(begin: 0.1, duration: 400.ms, curve: Curves.easeOutCubic);
   }
 
   // ─── Quick Access Section ──────────────────────────────────────────────────
@@ -786,10 +1738,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             Text(
               "Quick Access",
               style: TextStyle(
-                color: textColor.withOpacity(0.5),
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 1.0,
+                color: textColor,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.2,
               ),
             ),
             if (!isGuest && _quickAccess.items.isNotEmpty)
@@ -801,9 +1753,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 child: Text(
                   "Edit",
                   style: TextStyle(
-                    color: sage.withOpacity(0.7),
+                    color: sage,
                     fontSize: 12,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -822,16 +1774,26 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   Widget _buildQuickAccessGuestCard(Color sage, Color surface, Color textColor) {
+    final isDark = _settings.isDarkMode;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
         color: surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: sage.withOpacity(0.12),
+          color: isDark ? sage.withOpacity(0.12) : const Color(0xFFE8E7E0),
           width: 1,
         ),
+        boxShadow: [
+          if (!isDark)
+            const BoxShadow(
+              color: Color(0x0A000000),
+              blurRadius: 8,
+              offset: Offset(0, 2),
+            ),
+        ],
       ),
       child: Row(
         children: [
@@ -839,12 +1801,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: sage.withOpacity(0.1),
+              color: sage.withOpacity(isDark ? 0.1 : 0.08),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
               Icons.lock_outline_rounded,
-              color: sage.withOpacity(0.6),
+              color: sage,
               size: 18,
             ),
           ),
@@ -856,8 +1818,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 Text(
                   "Login untuk Quick Access",
                   style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13.5,
                     color: textColor,
                   ),
                 ),
@@ -865,8 +1827,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 Text(
                   "Simpan akses cepat ke surat favoritmu",
                   style: TextStyle(
-                    color: textColor.withOpacity(0.4),
-                    fontSize: 11,
+                    color: isDark ? textColor.withOpacity(0.5) : const Color(0xFF5A5F56),
+                    fontSize: 11.5,
                   ),
                 ),
               ],
@@ -878,6 +1840,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   Widget _buildQuickAccessEmptyCard(Color sage, Color surface, Color textColor) {
+    final isDark = _settings.isDarkMode;
+
     return GestureDetector(
       onTap: () {
         if (_settings.hapticEnabled) HapticFeedback.lightImpact();
@@ -888,11 +1852,19 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         padding: const EdgeInsets.symmetric(vertical: 20),
         decoration: BoxDecoration(
           color: surface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: sage.withOpacity(0.12),
+            color: isDark ? sage.withOpacity(0.12) : const Color(0xFFE8E7E0),
             width: 1,
           ),
+          boxShadow: [
+            if (!isDark)
+              const BoxShadow(
+                color: Color(0x0A000000),
+                blurRadius: 8,
+                offset: Offset(0, 2),
+              ),
+          ],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -901,22 +1873,22 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: sage.withOpacity(0.1),
+                color: sage.withOpacity(isDark ? 0.1 : 0.08),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
                 Icons.add_rounded,
-                color: sage.withOpacity(0.6),
+                color: sage,
                 size: 20,
               ),
             ),
             const SizedBox(height: 8),
             Text(
-              "Tambah",
+              "Tambah Akses Cepat",
               style: TextStyle(
-                color: textColor.withOpacity(0.4),
+                color: isDark ? textColor.withOpacity(0.6) : const Color(0xFF5A5F56),
                 fontSize: 12,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
@@ -948,6 +1920,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   Widget _buildAddQuickAccessCard(Color sage, Color surface, Color textColor) {
+    final isDark = _settings.isDarkMode;
+
     return GestureDetector(
       onTap: () {
         if (_settings.hapticEnabled) HapticFeedback.lightImpact();
@@ -959,21 +1933,29 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           color: surface,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: sage.withOpacity(0.12),
+            color: isDark ? sage.withOpacity(0.12) : const Color(0xFFE8E7E0),
             width: 1,
           ),
+          boxShadow: [
+            if (!isDark)
+              const BoxShadow(
+                color: Color(0x0A000000),
+                blurRadius: 6,
+                offset: Offset(0, 2),
+              ),
+          ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.add_rounded, color: sage.withOpacity(0.6), size: 16),
+            Icon(Icons.add_rounded, color: sage, size: 16),
             const SizedBox(width: 6),
             Text(
               "Tambah",
               style: TextStyle(
-                color: textColor.withOpacity(0.4),
+                color: isDark ? textColor.withOpacity(0.6) : const Color(0xFF5A5F56),
                 fontSize: 12,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
@@ -984,6 +1966,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   Widget _buildQuickAccessItemCard(
       QuickAccessItem item, Color sage, Color surface, Color textColor) {
+    final isDark = _settings.isDarkMode;
+
     return GestureDetector(
       onTap: () {
         if (_settings.hapticEnabled) HapticFeedback.lightImpact();
@@ -998,20 +1982,32 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         decoration: BoxDecoration(
           color: surface,
           borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDark ? sage.withOpacity(0.12) : const Color(0xFFE8E7E0),
+            width: 1,
+          ),
+          boxShadow: [
+            if (!isDark)
+              const BoxShadow(
+                color: Color(0x0A000000),
+                blurRadius: 6,
+                offset: Offset(0, 2),
+              ),
+          ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(item.icon, color: item.accentColor.withOpacity(0.7), size: 15),
+            Icon(item.icon, color: item.accentColor, size: 15),
             const SizedBox(width: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 100),
               child: Text(
                 item.title,
                 style: TextStyle(
-                  color: textColor.withOpacity(0.8),
+                  color: textColor,
                   fontSize: 12,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w600,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1194,7 +2190,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   void _showFeedbackDialog(
       BuildContext context, Color sage, Color surface, String email) {
     final controller = TextEditingController();
-    const textColor = Colors.white;
+    final textColor = _settings.textColor;
+    final isDark = _settings.isDarkMode;
+    final inputBg = isDark ? const Color(0xFF1A1C19) : const Color(0xFFEAEAEA);
+    final onSageColor = isDark ? const Color(0xFF1A1C19) : Colors.white;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: surface,
@@ -1219,28 +2219,43 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         color: textColor.withOpacity(0.15),
                         borderRadius: BorderRadius.circular(2)))),
             const SizedBox(height: 24),
-            const Text("Kirim Saran & Masukan",
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Text("Kirim Saran & Masukan",
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textColor)),
             Text("Email: $email",
                 style: TextStyle(color: sage, fontSize: 12)),
             const SizedBox(height: 16),
             TextField(
                 controller: controller,
                 maxLines: 4,
+                style: TextStyle(color: textColor, fontSize: 14),
                 decoration: InputDecoration(
                     hintText: "Tulis saranmu...",
+                    hintStyle: TextStyle(color: textColor.withOpacity(0.4), fontSize: 13),
                     filled: true,
-                    fillColor: const Color(0xFF1A1C19),
+                    fillColor: inputBg,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(16),
                         borderSide: BorderSide.none))),
             const SizedBox(height: 24),
             SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                    onPressed: () => _submitFeedback(controller.text),
-                    icon: const Icon(Icons.send_rounded),
-                    label: const Text("Kirim Sekarang"))),
+              width: double.infinity,
+              height: 52,
+              child: FilledButton.icon(
+                onPressed: () => _submitFeedback(controller.text),
+                icon: const Icon(Icons.send_rounded, size: 18),
+                label: const Text(
+                  "Kirim Sekarang",
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: sage,
+                  foregroundColor: onSageColor,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -1251,7 +2266,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   void _showGuestFeedbackDialog(
       BuildContext context, Color sage, Color surface) {
     final controller = TextEditingController();
-    const textColor = Colors.white;
+    final textColor = _settings.textColor;
+    final isDark = _settings.isDarkMode;
+    final inputBg = isDark ? const Color(0xFF1A1C19) : const Color(0xFFEAEAEA);
+    final onSageColor = isDark ? const Color(0xFF1A1C19) : Colors.white;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: surface,
@@ -1276,8 +2295,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         color: textColor.withOpacity(0.15),
                         borderRadius: BorderRadius.circular(2)))),
             const SizedBox(height: 24),
-            const Text("Kirim Saran & Masukan",
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Text("Kirim Saran & Masukan",
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textColor)),
+            const SizedBox(height: 8),
             Container(
               padding:
                   const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1305,24 +2325,39 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             TextField(
                 controller: controller,
                 maxLines: 4,
+                style: TextStyle(color: textColor, fontSize: 14),
                 decoration: InputDecoration(
                     hintText: "Tulis saranmu dulu...",
+                    hintStyle: TextStyle(color: textColor.withOpacity(0.4), fontSize: 13),
                     filled: true,
-                    fillColor: const Color(0xFF1A1C19),
+                    fillColor: inputBg,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(16),
                         borderSide: BorderSide.none))),
             const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,
-              child: FilledButton.icon(
+              height: 52,
+              child: FilledButton(
                 onPressed: () {
                   Navigator.pop(context);
                   Navigator.push(context,
                       buildSlideRoute(const LoginPage()));
                 },
-                icon: const Icon(Icons.login_rounded),
-                label: const Text("Login untuk Kirim Saran"),
+                style: FilledButton.styleFrom(
+                  backgroundColor: sage,
+                  foregroundColor: onSageColor,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                child: const Text(
+                  "Login untuk Kirim Saran",
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
               ),
             ),
           ],
@@ -1363,6 +2398,7 @@ class _EditQuickAccessSheetState extends State<_EditQuickAccessSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final cardBg = AppSettings().isDarkMode ? const Color(0xFF1A1C19) : const Color(0xFFF0F2F0);
     return Padding(
       padding: EdgeInsets.only(
         left: 24,
@@ -1419,7 +2455,7 @@ class _EditQuickAccessSheetState extends State<_EditQuickAccessSheet> {
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1A1C19),
+                  color: cardBg,
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Row(
@@ -1554,13 +2590,16 @@ class _AddQuickAccessSheetState extends State<_AddQuickAccessSheet> {
     }
 
     // Search filter
-    if (_searchQuery.isNotEmpty) {
-      items = items
-          .where((item) => item['title']
-              .toString()
-              .toLowerCase()
-              .contains(_searchQuery.toLowerCase()))
-          .toList();
+    if (_searchQuery.trim().isNotEmpty) {
+      items = items.where((item) {
+        return SearchHelper.matchesGeneral(
+          _searchQuery,
+          title: (item['title'] ?? '').toString(),
+          searchKey: (item['searchKey'] ?? '').toString(),
+          category: (item['type'] ?? '').toString(),
+          data: item['data'] as Map<String, dynamic>?,
+        );
+      }).toList();
     }
 
     return items;
@@ -1576,6 +2615,8 @@ class _AddQuickAccessSheetState extends State<_AddQuickAccessSheet> {
   Widget build(BuildContext context) {
     final filtered = _filteredItems;
     final sheetHeight = MediaQuery.of(context).size.height * 0.7;
+    final isDark = AppSettings().isDarkMode;
+    final itemBg = isDark ? const Color(0xFF1A1C19) : const Color(0xFFF0F2F0);
 
     return SizedBox(
       height: sheetHeight,
@@ -1612,7 +2653,7 @@ class _AddQuickAccessSheetState extends State<_AddQuickAccessSheet> {
             Container(
               height: 42,
               decoration: BoxDecoration(
-                color: const Color(0xFF1A1C19),
+                color: itemBg,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                   color: widget.sage.withOpacity(0.12),
@@ -1655,7 +2696,7 @@ class _AddQuickAccessSheetState extends State<_AddQuickAccessSheet> {
                       decoration: BoxDecoration(
                         color: isActive
                             ? widget.sage.withOpacity(0.2)
-                            : const Color(0xFF1A1C19),
+                            : itemBg,
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: isActive
@@ -1723,7 +2764,7 @@ class _AddQuickAccessSheetState extends State<_AddQuickAccessSheet> {
                             typeColor = const Color(0xFFB2C8BA);
                             break;
                           case 'Doa':
-                            typeIcon = Icons.clean_hands;
+                            typeIcon = Icons.self_improvement_rounded;
                             typeColor = const Color(0xFFD2E0FB);
                             break;
                           case 'Sholat':
@@ -1731,8 +2772,12 @@ class _AddQuickAccessSheetState extends State<_AddQuickAccessSheet> {
                             typeColor = const Color(0xFFFFE5E5);
                             break;
                           case 'Asmaul Husna':
-                            typeIcon = Icons.bookmark_rounded;
+                            typeIcon = Icons.tag_rounded;
                             typeColor = const Color(0xFFEADFB4);
+                            break;
+                          case 'PR 13':
+                            typeIcon = Icons.spa_rounded;
+                            typeColor = const Color(0xFFCDE8E5);
                             break;
                           default:
                             typeIcon = Icons.star_rounded;
@@ -1744,7 +2789,7 @@ class _AddQuickAccessSheetState extends State<_AddQuickAccessSheet> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 10),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF1A1C19),
+                            color: itemBg,
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Row(

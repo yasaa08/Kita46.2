@@ -2,6 +2,7 @@ import 'package:flutter/material.dart'; // Wajib untuk BuildContext dan Color
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'login_page.dart';
+import 'app_settings.dart';
 
 class DatabaseService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -57,8 +58,11 @@ class DatabaseService {
 
 // FUNGSI GLOBAL: Dialog untuk membatasi fitur Tamu
 void tampilkanDialogLogin(BuildContext context) {
-  final surface = const Color(0xFF242822);
-  final textColor = Colors.white;
+  final settings = AppSettings.instance;
+  final surface = settings.surfaceColor;
+  final textColor = settings.textColor;
+  final sage = settings.sageColor;
+  final onSage = settings.isDarkMode ? const Color(0xFF1A1C19) : Colors.white;
   
   showDialog(
     context: context,
@@ -69,17 +73,17 @@ void tampilkanDialogLogin(BuildContext context) {
         children: [
           const Icon(Icons.lock_outline, color: Colors.orange),
           const SizedBox(width: 10),
-          Text("Akses Terbatas", style: TextStyle(color: textColor)),
+          Text("Akses Terbatas", style: TextStyle(color: textColor, fontWeight: FontWeight.bold)),
         ],
       ),
       content: Text(
         "Fitur simpan hanya tersedia untuk pengguna yang sudah login. Yuk masuk pakai Google agar riwayatmu aman!", 
-        style: TextStyle(color: textColor.withOpacity(0.6))
+        style: TextStyle(color: textColor.withOpacity(0.7))
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context), 
-          child: Text("Nanti saja", style: TextStyle(color: textColor.withOpacity(0.4)))
+          child: Text("Nanti saja", style: TextStyle(color: textColor.withOpacity(0.5)))
         ),
         ElevatedButton(
           onPressed: () async {
@@ -93,10 +97,12 @@ void tampilkanDialogLogin(BuildContext context) {
             }
           }, 
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFB2C8BA),
-            foregroundColor: const Color(0xFF1A1C19),
+            backgroundColor: sage,
+            foregroundColor: onSage,
+            elevation: 0,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           ),
-          child: const Text("Login Sekarang"),
+          child: const Text("Login Sekarang", style: TextStyle(fontWeight: FontWeight.bold)),
         ),
       ],
     ),

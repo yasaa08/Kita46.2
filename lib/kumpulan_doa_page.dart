@@ -5,6 +5,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'detail_doa_page.dart';
 import 'app_settings.dart';
 import 'main.dart';
+import 'utils/search_helper.dart';
 
 class KumpulanDoaPage extends StatefulWidget {
   const KumpulanDoaPage({super.key});
@@ -18,10 +19,12 @@ class _KumpulanDoaPageState extends State<KumpulanDoaPage> {
   List _filteredDoa = [];
   bool _isLoading = true;
   final TextEditingController _searchController = TextEditingController();
+  final AppSettings _settings = AppSettings();
 
-  final sageColor = const Color(0xFFB2C8BA);
-  final surfaceColor = const Color(0xFF242822);
-  final bgColor = const Color(0xFF1A1C19);
+  Color get sageColor => _settings.sageColor;
+  Color get surfaceColor => _settings.surfaceColor;
+  Color get bgColor => _settings.bgColor;
+  Color get textColor => _settings.textColor;
 
   Future<void> readJson() async {
     try {
@@ -43,14 +46,15 @@ class _KumpulanDoaPageState extends State<KumpulanDoaPage> {
 
   void _filter(String query) {
     setState(() {
-      if (query.isEmpty) {
+      if (query.trim().isEmpty) {
         _filteredDoa = _listDoa;
       } else {
         _filteredDoa = _listDoa
-            .where((d) => (d['title'] ?? '')
-                .toString()
-                .toLowerCase()
-                .contains(query.toLowerCase()))
+            .where((d) => SearchHelper.matchesGeneral(
+                  query,
+                  title: (d['title'] ?? '').toString(),
+                  searchKey: (d['id'] ?? '').toString(),
+                ))
             .toList();
       }
     });
@@ -59,29 +63,36 @@ class _KumpulanDoaPageState extends State<KumpulanDoaPage> {
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_onSettingsChange);
     readJson();
     _searchController.addListener(() => _filter(_searchController.text));
   }
 
   @override
   void dispose() {
+    _settings.removeListener(_onSettingsChange);
     _searchController.dispose();
     super.dispose();
   }
 
+  void _onSettingsChange() => setState(() {});
+
   @override
   Widget build(BuildContext context) {
-    final settings = AppSettings();
+    final settings = _settings;
     final bg = bgColor;
     final surface = surfaceColor;
-    const textColor = Colors.white;
+    final text = textColor;
+
+    final isDark = settings.isDarkMode;
 
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
         title: Text('Kumpulan Doa',
-            style: TextStyle(fontWeight: FontWeight.w500, color: textColor)),
+            style: TextStyle(fontWeight: FontWeight.w600, color: text)),
         backgroundColor: bg,
+        foregroundColor: text,
         surfaceTintColor: Colors.transparent,
         centerTitle: true,
       ),
@@ -91,41 +102,37 @@ class _KumpulanDoaPageState extends State<KumpulanDoaPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
             child: Container(
-              height: 52,
+              height: 48,
               decoration: BoxDecoration(
                 color: surface,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: sageColor.withOpacity(0.15), width: 1),
-                boxShadow: [
-                  BoxShadow(
-                    color: sageColor.withOpacity(0.05),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+                borderRadius: BorderRadius.circular(16),
               ),
               child: TextField(
                 controller: _searchController,
-                style: TextStyle(color: textColor, fontSize: 15),
+                style: TextStyle(color: textColor, fontSize: 14),
                 decoration: InputDecoration(
-                  hintText: 'Pencarian doa...',
-                  hintStyle: TextStyle(color: textColor.withOpacity(0.4), fontSize: 14),
-                  prefixIcon: Padding(
-                    padding: const EdgeInsets.only(left: 16, right: 12),
-                    child: Icon(Icons.search_rounded, color: sageColor.withOpacity(0.8), size: 22),
+                  hintText: 'Cari doa harian...',
+                  hintStyle: TextStyle(
+                    color: textColor.withOpacity(0.4),
+                    fontSize: 14,
                   ),
-                  prefixIconConstraints: const BoxConstraints(minWidth: 50),
+                  prefixIcon: Padding(
+                    padding: const EdgeInsets.only(left: 14, right: 10),
+                    child: Icon(Icons.search_rounded, color: sageColor, size: 20),
+                  ),
+                  prefixIconConstraints: const BoxConstraints(minWidth: 44),
                   suffixIcon: _searchController.text.isNotEmpty
                       ? IconButton(
                           icon: Icon(Icons.close_rounded,
-                              color: textColor.withOpacity(0.4), size: 18),
+                              color: textColor.withOpacity(0.5),
+                              size: 18),
                           onPressed: () {
                             _searchController.clear();
                             _filter('');
                           })
                       : null,
                   border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
                 ),
               ),
             ),
@@ -138,17 +145,22 @@ class _KumpulanDoaPageState extends State<KumpulanDoaPage> {
                 : _filteredDoa.isEmpty
                     ? Center(
                         child: Text('Doa tidak ditemukan',
-                            style:
-                                TextStyle(color: textColor.withOpacity(0.4))))
+                            style: TextStyle(
+                              color: textColor.withOpacity(0.4),
+                            )))
                     : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
                         itemCount: _filteredDoa.length,
                         itemBuilder: (context, index) {
                           final item = _filteredDoa[index];
                           return Container(
                             margin: const EdgeInsets.only(bottom: 10),
-                            child: Material(
+                            decoration: BoxDecoration(
                               color: surface,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Material(
+                              color: Colors.transparent,
                               borderRadius: BorderRadius.circular(20),
                               clipBehavior: Clip.antiAlias,
                               child: InkWell(
@@ -176,10 +188,9 @@ class _KumpulanDoaPageState extends State<KumpulanDoaPage> {
                                         height: 44,
                                         decoration: BoxDecoration(
                                           color: sageColor.withOpacity(0.12),
-                                          borderRadius:
-                                              BorderRadius.circular(14),
+                                          borderRadius: BorderRadius.circular(14),
                                         ),
-                                        child: Icon(Icons.clean_hands_outlined,
+                                        child: Icon(Icons.self_improvement_rounded,
                                             color: sageColor, size: 20),
                                       ),
                                       const SizedBox(width: 16),
@@ -193,7 +204,7 @@ class _KumpulanDoaPageState extends State<KumpulanDoaPage> {
                                         ),
                                       ),
                                       Icon(Icons.arrow_forward_ios_rounded,
-                                          size: 13,
+                                          size: 14,
                                           color: textColor.withOpacity(0.2)),
                                     ],
                                   ),

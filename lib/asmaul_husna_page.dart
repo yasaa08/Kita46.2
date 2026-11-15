@@ -15,10 +15,12 @@ class AsmaulHusnaPage extends StatefulWidget {
 class _AsmaulHusnaPageState extends State<AsmaulHusnaPage> {
   List _asmaulHusna = [];
   bool _isLoading = true;
+  final AppSettings _settings = AppSettings();
 
-  final sageColor = const Color(0xFFB2C8BA);
-  final surfaceColor = const Color(0xFF242822);
-  final bgColor = const Color(0xFF1A1C19);
+  Color get sageColor => _settings.sageColor;
+  Color get surfaceColor => _settings.surfaceColor;
+  Color get bgColor => _settings.bgColor;
+  Color get textColor => _settings.textColor;
 
   Future<void> readJson() async {
     try {
@@ -40,21 +42,31 @@ class _AsmaulHusnaPageState extends State<AsmaulHusnaPage> {
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_onSettingsChange);
     readJson();
   }
+
+  @override
+  void dispose() {
+    _settings.removeListener(_onSettingsChange);
+    super.dispose();
+  }
+
+  void _onSettingsChange() => setState(() {});
 
   @override
   Widget build(BuildContext context) {
     final bg = bgColor;
     final surface = surfaceColor;
-    final textColor = Colors.white;
+    final text = textColor;
 
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
         title: Text('Asmaul Husna',
-            style: TextStyle(fontWeight: FontWeight.w500, color: textColor)),
+            style: TextStyle(fontWeight: FontWeight.w500, color: text)),
         backgroundColor: bg,
+        foregroundColor: text,
         surfaceTintColor: Colors.transparent,
         centerTitle: true,
       ),
@@ -62,7 +74,6 @@ class _AsmaulHusnaPageState extends State<AsmaulHusnaPage> {
           ? Center(child: CircularProgressIndicator(color: sageColor))
           : GridView.builder(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              // 3 kolom biar lebih kecil
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 3,
                 crossAxisSpacing: 10.0,
@@ -84,7 +95,7 @@ class _AsmaulHusnaPageState extends State<AsmaulHusnaPage> {
                     child: Transform.scale(
                         scale: 0.85 + (0.15 * value), child: child),
                   ),
-                  child:   AsmaulHusnaCard(
+                  child: AsmaulHusnaCard(
                       itemData: item, surface: surface),
                 );
               },
@@ -112,12 +123,13 @@ class _AsmaulHusnaCardState extends State<AsmaulHusnaCard> {
   bool _pressed = false;
 
   void _showDetail(BuildContext context) {
-    final sageColor = const Color(0xFFB2C8BA);
+    final settings = AppSettings();
+    final sageColor = settings.sageColor;
     final surface = widget.surface;
-    final bg = const Color(0xFF1A1C19);
-    const textColor = Colors.white;
+    final bg = settings.bgColor;
+    final textColor = settings.textColor;
 
-    if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
+    if (settings.hapticEnabled) HapticFeedback.lightImpact();
 
     showModalBottomSheet(
       context: context,
@@ -144,8 +156,8 @@ class _AsmaulHusnaCardState extends State<AsmaulHusnaCard> {
               const SizedBox(height: 32),
               Text(
                 widget.itemData['arabic'] ?? '',
-                style: AppSettings().getArabicStyle(
-                    fontSize: AppSettings().arabicFontSize.clamp(30.0, 60.0), // Ensure it's not too small or too big
+                style: settings.getArabicStyle(
+                    fontSize: settings.arabicFontSize.clamp(30.0, 60.0),
                     color: sageColor,
                     height: 1.6),
               ),
@@ -191,9 +203,11 @@ class _AsmaulHusnaCardState extends State<AsmaulHusnaCard> {
 
   @override
   Widget build(BuildContext context) {
-    final sageColor = const Color(0xFFB2C8BA);
+    final settings = AppSettings();
+    final sageColor = settings.sageColor;
     final surface = widget.surface;
-    const textColor = Colors.white70;
+    final textColor = settings.textColor;
+    final isDark = settings.isDarkMode;
 
     return GestureDetector(
       onTapDown: (_) => setState(() => _pressed = true),
@@ -219,7 +233,7 @@ class _AsmaulHusnaCardState extends State<AsmaulHusnaCard> {
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppSettings().getArabicStyle(
+                style: settings.getArabicStyle(
                   fontSize: 20,
                   color: sageColor,
                 ),
@@ -233,7 +247,7 @@ class _AsmaulHusnaCardState extends State<AsmaulHusnaCard> {
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w500,
-                  color: textColor,
+                  color: textColor.withOpacity(0.75),
                 ),
               ),
             ],

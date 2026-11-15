@@ -56,7 +56,9 @@ class _QuickNavSheetState extends State<QuickNavSheet>
 
   @override
   Widget build(BuildContext context) {
-    final cardColor = const Color(0xFF2A2D27);
+    final settings = AppSettings.instance;
+    final isDark = settings.isDarkMode;
+    final cardColor = widget.surfaceColor;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 350),
@@ -66,7 +68,7 @@ class _QuickNavSheetState extends State<QuickNavSheet>
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.3),
+            color: Colors.black.withOpacity(isDark ? 0.3 : 0.08),
             blurRadius: 20,
             offset: const Offset(0, -4),
           ),
@@ -87,7 +89,7 @@ class _QuickNavSheetState extends State<QuickNavSheet>
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Colors.white24,
+                      color: isDark ? Colors.white24 : Colors.black12,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -97,7 +99,7 @@ class _QuickNavSheetState extends State<QuickNavSheet>
                     style: TextStyle(
                       color: widget.sageColor,
                       fontSize: 13,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -135,6 +137,8 @@ class _QuickNavSheetState extends State<QuickNavSheet>
                     item: item,
                     cardColor: cardColor,
                     sageColor: widget.sageColor,
+                    textColor: settings.textColor,
+                    isDark: isDark,
                     delay: Duration(milliseconds: i * 50),
                   );
                 }).toList(),
@@ -155,12 +159,16 @@ class _QuickNavItemWidget extends StatefulWidget {
   final QuickNavItem item;
   final Color cardColor;
   final Color sageColor;
+  final Color textColor;
+  final bool isDark;
   final Duration delay;
 
   const _QuickNavItemWidget({
     required this.item,
     required this.cardColor,
     required this.sageColor,
+    required this.textColor,
+    required this.isDark,
     required this.delay,
   });
 
@@ -188,6 +196,17 @@ class _QuickNavItemWidgetState extends State<_QuickNavItemWidget> {
           decoration: BoxDecoration(
             color: widget.cardColor,
             borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: widget.isDark ? Colors.white.withOpacity(0.06) : Colors.black.withOpacity(0.06),
+            ),
+            boxShadow: [
+              if (!widget.isDark)
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.04),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+            ],
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -196,7 +215,7 @@ class _QuickNavItemWidgetState extends State<_QuickNavItemWidget> {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: widget.item.color.withOpacity(0.15),
+                  color: widget.item.color.withOpacity(widget.isDark ? 0.15 : 0.1),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
@@ -210,9 +229,10 @@ class _QuickNavItemWidgetState extends State<_QuickNavItemWidget> {
                 widget.item.label,
                 textAlign: TextAlign.center,
                 maxLines: 2,
-                style: const TextStyle(
+                style: TextStyle(
+                  color: widget.textColor,
                   fontSize: 10,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],

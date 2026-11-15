@@ -38,13 +38,17 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
   late AnimationController _counterPulseCtrl;
   Timer? _saveTimer;
 
-  final sageColor = const Color(0xFFB2C8BA);
-  final surfaceColor = const Color(0xFF242822);
-  final bgColor = const Color(0xFF1A1C19);
+  final AppSettings _settings = AppSettings();
+
+  Color get sageColor => _settings.sageColor;
+  Color get surfaceColor => _settings.surfaceColor;
+  Color get bgColor => _settings.bgColor;
+  Color get textColor => _settings.textColor;
 
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_onSettingsChange);
     _counter = widget.initialCount ?? 0;
     _maxCount = _isPr9 ? 3 : 100;
 
@@ -61,6 +65,8 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
 
     WidgetsBinding.instance.addPostFrameCallback((_) => _initialize());
   }
+
+  void _onSettingsChange() => setState(() {});
 
   Future<void> _initialize() async {
     if (_isPr9) _determineSession();
@@ -219,9 +225,12 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
     }
     setState(() {
       _isCompleted = true;
-      _showCompletionAnim = true;
+      _showCompletionAnim = _isPr9;
     });
-    _checkAnimCtrl.forward(from: 0.0);
+
+    if (_isPr9) {
+      _checkAnimCtrl.forward(from: 0.0);
+    }
 
     _saveTimer?.cancel();
     if (!_isPr9) {
@@ -229,15 +238,17 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
     }
     StreakService().recordActivity('pr13');
 
-    showTopNotification(
-      context,
-      _isPr9 ? 'Selesai sesi $_pr9Session!' : 'Alhamdulillah, selesai!',
-      bgColor: sageColor,
-    );
+    if (_isPr9) {
+      showTopNotification(
+        context,
+        'Selesai sesi $_pr9Session!',
+        bgColor: sageColor,
+      );
 
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) Navigator.pop(context, true);
-    });
+      Future.delayed(const Duration(seconds: 2), () {
+        if (mounted) Navigator.pop(context, true);
+      });
+    }
   }
 
   Future<void> _saveCompletion() async {
@@ -325,6 +336,7 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
 
   @override
   void dispose() {
+    _settings.removeListener(_onSettingsChange);
     _saveTimer?.cancel();
     _autoSaveCounter();
     _counterPulseCtrl.dispose();
@@ -335,15 +347,17 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
   @override
   Widget build(BuildContext context) {
     final settings = AppSettings();
-    const bg = Color(0xFF1A1C19);
-    const surface = Color(0xFF242822);
-    const textColor = Colors.white;
+    final bg = bgColor;
+    final surface = surfaceColor;
+    final text = textColor;
 
     final String title = widget.doaData['title'] ?? '';
     final String arabic = widget.doaData['arabic'] ?? '';
     final String latin = widget.doaData['latin'] ?? '';
     final String translation = widget.doaData['translation'] ?? '';
     final String notes = widget.doaData['notes'] ?? '';
+
+    final onSageTextColor = settings.isDarkMode ? const Color(0xFF1A1C19) : Colors.white;
 
     return PopScope(
       canPop: true,
@@ -357,14 +371,15 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
         backgroundColor: bg,
         appBar: AppBar(
           title: Text(title,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w500, fontSize: 18, color: Colors.white)),
+              style: TextStyle(
+                  fontWeight: FontWeight.w500, fontSize: 18, color: text)),
           backgroundColor: bg,
+          foregroundColor: text,
           surfaceTintColor: Colors.transparent,
           centerTitle: true,
           actions: [
             IconButton(
-              icon: Icon(Icons.refresh_rounded, color: textColor.withOpacity(0.5)),
+              icon: Icon(Icons.refresh_rounded, color: text.withOpacity(0.5)),
               tooltip: 'Reset',
               onPressed: () {
                 if (settings.hapticEnabled) HapticFeedback.lightImpact();
@@ -395,9 +410,9 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
                   if (latin.isNotEmpty)
                     Text(
                       latin,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 16,
-                          color: Colors.white,
+                          color: text,
                           fontWeight: FontWeight.w500),
                     ).animate().fadeIn(delay: 100.ms, duration: 400.ms),
                   const SizedBox(height: 12),
@@ -405,7 +420,7 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
                     Text(
                       translation,
                       style: TextStyle(
-                          color: Colors.white.withOpacity(0.65),
+                          color: text.withOpacity(0.65),
                           fontSize: 15,
                           height: 1.5),
                     ).animate().fadeIn(delay: 200.ms, duration: 400.ms),
@@ -416,7 +431,7 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
                       decoration: BoxDecoration(
                         color: surface,
                         borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: Colors.white.withOpacity(0.05)),
+                        border: Border.all(color: text.withOpacity(0.08)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -434,7 +449,7 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
                           const SizedBox(height: 12),
                           Text(notes,
                               style: TextStyle(
-                                  color: Colors.white.withOpacity(0.7),
+                                  color: text.withOpacity(0.7),
                                   fontSize: 14,
                                   height: 1.5)),
                         ],
@@ -454,7 +469,7 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
                   const BorderRadius.vertical(top: Radius.circular(40)),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.2),
+                  color: (settings.isDarkMode ? Colors.black : Colors.black26).withOpacity(0.15),
                   blurRadius: 20,
                   offset: const Offset(0, -5),
                 )
@@ -466,50 +481,86 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
                 if (_isPr9 && _pr9Session == 'malam')
                   Text(
                     "Malam: unlimited",
-                    style: TextStyle(color: Colors.white38, fontSize: 12),
+                    style: TextStyle(color: text.withOpacity(0.4), fontSize: 12),
                   )
                 else if (_isPr9)
                   Text(
                     "Sesi $_pr9Session: sisa ${_maxCount - _counter}x",
-                    style: TextStyle(color: Colors.white38, fontSize: 12),
+                    style: TextStyle(color: text.withOpacity(0.4), fontSize: 12),
+                  )
+                else if (_isCompleted)
+                  Text(
+                    "Target 100 dzikir hari ini selesai",
+                    style: TextStyle(
+                      color: sageColor,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   )
                 else
                   Text(
-                    "Tap untuk menghitung",
-                    style: TextStyle(color: Colors.white38, fontSize: 12),
+                    "Tap untuk menghitung • Target: 100",
+                    style: TextStyle(color: text.withOpacity(0.45), fontSize: 12),
                   ),
                 const SizedBox(height: 16),
-                Material(
-                  color: _isCompleted
-                      ? sageColor
-                      : _maxCount < 999999 && _counter > 0
-                          ? sageColor.withOpacity(0.3)
-                          : sageColor,
-                  borderRadius: BorderRadius.circular(40),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: _isCompleted ? null : _incrementCounter,
-                    child: Container(
-                      width: double.infinity,
-                      height: 140,
-                      alignment: Alignment.center,
-                        child: _showCompletionAnim && _isCompleted
+                Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(40),
+                    boxShadow: (!_isPr9 && _isCompleted)
+                        ? [
+                            BoxShadow(
+                              color: sageColor.withOpacity(0.35),
+                              blurRadius: 16,
+                              offset: const Offset(0, 4),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Material(
+                    color: _isPr9
+                        ? (_isCompleted
+                            ? sageColor
+                            : _maxCount < 999999 && _counter > 0
+                                ? sageColor.withOpacity(0.3)
+                                : sageColor)
+                        : (_isCompleted
+                            ? sageColor
+                            : (settings.isDarkMode
+                                ? surfaceColor.withOpacity(0.8)
+                                : const Color(0xFFF1F4F1))),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(40),
+                      side: BorderSide(
+                        color: _isPr9
+                            ? Colors.transparent
+                            : (_isCompleted
+                                ? sageColor
+                                : sageColor.withOpacity(0.3)),
+                        width: _isCompleted ? 2 : 1.5,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: _isCompleted ? null : _incrementCounter,
+                      child: Container(
+                        width: double.infinity,
+                        height: 140,
+                        alignment: Alignment.center,
+                        child: _isPr9 && _showCompletionAnim && _isCompleted
                             ? ScaleTransition(
                                 scale: _checkAnim,
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Icon(Icons.check_circle_rounded,
-                                        size: 48, color: bgColor),
+                                        size: 48, color: onSageTextColor),
                                     const SizedBox(height: 8),
                                     Text(
-                                      _isPr9
-                                          ? 'Selesai $_pr9Session!'
-                                          : 'Selesai!',
+                                      'Selesai $_pr9Session!',
                                       style: TextStyle(
                                         fontSize: 20,
                                         fontWeight: FontWeight.bold,
-                                        color: bgColor,
+                                        color: onSageTextColor,
                                       ),
                                     ),
                                   ],
@@ -519,7 +570,8 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   ScaleTransition(
-                                    scale: Tween<double>(begin: 1.0, end: 1.08).animate(
+                                    scale: Tween<double>(begin: 1.0, end: 1.08)
+                                        .animate(
                                       CurvedAnimation(
                                         parent: _counterPulseCtrl,
                                         curve: Curves.easeOut,
@@ -530,26 +582,44 @@ class _Pr13DetailPageState extends State<Pr13DetailPage>
                                       style: TextStyle(
                                         fontSize: 64,
                                         fontWeight: FontWeight.bold,
-                                        color: _isCompleted
-                                            ? Colors.white
-                                            : bgColor,
+                                        color: _isPr9
+                                            ? onSageTextColor
+                                            : (_isCompleted
+                                                ? onSageTextColor
+                                                : sageColor),
                                       ),
                                     ),
                                   ),
-                                  if (!_isPr9 || _pr9Session == 'malam')
-                                    const SizedBox.shrink()
+                                  if (_isPr9)
+                                    if (_pr9Session == 'malam')
+                                      const SizedBox.shrink()
+                                    else
+                                      Text(
+                                        '/ $_maxCount',
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          color:
+                                              onSageTextColor.withOpacity(0.7),
+                                        ),
+                                      )
                                   else
                                     Text(
-                                      '/ $_maxCount',
+                                      _isCompleted
+                                          ? '/ 100 • Selesai'
+                                          : '/ 100',
                                       style: TextStyle(
-                                        fontSize: 16,
+                                        fontSize: 14,
+                                        fontWeight: _isCompleted
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
                                         color: _isCompleted
-                                            ? Colors.white70
-                                            : bgColor.withOpacity(0.6),
+                                            ? onSageTextColor.withOpacity(0.85)
+                                            : text.withOpacity(0.45),
                                       ),
                                     ),
                                 ],
                               ),
+                      ),
                     ),
                   ),
                 ).animate(key: ValueKey(_counter)).scale(

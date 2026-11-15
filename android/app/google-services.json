@@ -9,7 +9,7 @@
       "client_info": {
         "mobilesdk_app_id": "1:343296288430:android:5402af121654556c576f3f",
         "android_client_info": {
-          "package_name": "com.kita462.quran"
+          "package_name": "com.example.kita_46_2"
         }
       },
       "oauth_client": [
@@ -17,12 +17,20 @@
           "client_id": "343296288430-8serl9qh2l0s1agfs7u10dgn7flmfmvh.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.kita462.quran",
+            "package_name": "com.example.kita_46_2",
             "certificate_hash": "167a24cc4b928992996a1a159b07931f92675e78"
           }
         },
         {
-          "client_id": "343296288430-k8avc2kauot2ms4umf7vplqc5mf1j8sj.apps.googleusercontent.com",
+          "client_id": "343296288430-qt5vu9cu394ds7kds0mqghmk9sloj1rg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.kita_46_2",
+            "certificate_hash": "e663aa3d7528a8c875fd0bc2ca8f8d085c2f060d"
+          }
+        },
+        {
+          "client_id": "343296288430-j2b7gnkpphc9jcsij8k5jbtli81o8pb6.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
@@ -35,7 +43,43 @@
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "343296288430-k8avc2kauot2ms4umf7vplqc5mf1j8sj.apps.googleusercontent.com",
+              "client_id": "343296288430-j2b7gnkpphc9jcsij8k5jbtli81o8pb6.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "343296288430-h3j9ig0ftohjo3l04cttd5prbjc3uu10.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.kita462"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:343296288430:android:907ea0b1e1baf4a1576f3f",
+        "android_client_info": {
+          "package_name": "com.kita462.quran"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "343296288430-j2b7gnkpphc9jcsij8k5jbtli81o8pb6.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAbuAJwhHY1mCgiqlmVGIaYT50AlTl2izU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "343296288430-j2b7gnkpphc9jcsij8k5jbtli81o8pb6.apps.googleusercontent.com",
               "client_type": 3
             },
             {

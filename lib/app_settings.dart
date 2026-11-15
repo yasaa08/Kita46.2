@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -17,6 +18,7 @@ class ArabicFontOption {
 class AppSettings extends ChangeNotifier {
   static final AppSettings _instance = AppSettings._internal();
   factory AppSettings() => _instance;
+  static AppSettings get instance => _instance;
   AppSettings._internal();
 
   static const List<ArabicFontOption> arabicFontOptions = [
@@ -51,11 +53,26 @@ class AppSettings extends ChangeNotifier {
   String _arabicFontFamily = 'LPMQ';
   bool _hapticEnabled = true;
   bool _showTranslation = true;
+  ThemeMode _themeMode = ThemeMode.dark;
 
   double get arabicFontSize => _arabicFontSize;
   String get arabicFontFamily => _arabicFontFamily;
   bool get hapticEnabled => _hapticEnabled;
   bool get showTranslation => _showTranslation;
+  ThemeMode get themeMode => _themeMode;
+
+  /// Returns true if the effective theme is dark (considering system setting).
+  bool get isDarkMode {
+    if (_themeMode == ThemeMode.system) {
+      return SchedulerBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
+    }
+    return _themeMode == ThemeMode.dark;
+  }
+
+  Color get bgColor => isDarkMode ? const Color(0xFF1A1C19) : const Color(0xFFF8F7F2);
+  Color get surfaceColor => isDarkMode ? const Color(0xFF242822) : const Color(0xFFFFFFFF);
+  Color get textColor => isDarkMode ? Colors.white : const Color(0xFF1A1C19);
+  Color get sageColor => isDarkMode ? const Color(0xFFB2C8BA) : const Color(0xFF1B6B46);
 
   Future<void> loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
@@ -63,6 +80,12 @@ class AppSettings extends ChangeNotifier {
     _arabicFontFamily = prefs.getString('arabicFontFamily') ?? 'LPMQ';
     _hapticEnabled = prefs.getBool('hapticEnabled') ?? true;
     _showTranslation = prefs.getBool('showTranslation') ?? true;
+    final themeStr = prefs.getString('themeMode') ?? 'dark';
+    _themeMode = themeStr == 'light'
+        ? ThemeMode.light
+        : themeStr == 'system'
+            ? ThemeMode.system
+            : ThemeMode.dark;
     notifyListeners();
   }
 
@@ -138,6 +161,18 @@ class AppSettings extends ChangeNotifier {
   Future<void> setLastSearch(String query) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('lastSearch', query);
+    notifyListeners();
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    _themeMode = mode;
+    final prefs = await SharedPreferences.getInstance();
+    final str = mode == ThemeMode.light
+        ? 'light'
+        : mode == ThemeMode.system
+            ? 'system'
+            : 'dark';
+    await prefs.setString('themeMode', str);
     notifyListeners();
   }
 }

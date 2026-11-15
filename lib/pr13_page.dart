@@ -19,9 +19,12 @@ class _Pr13PageState extends State<Pr13Page> {
   bool _isLoading = true;
   final Map<String, bool> _completedToday = {};
 
-  final sageColor = const Color(0xFFB2C8BA);
-  final surfaceColor = const Color(0xFF242822);
-  final bgColor = const Color(0xFF1A1C19);
+  final AppSettings _settings = AppSettings();
+
+  Color get sageColor => _settings.sageColor;
+  Color get surfaceColor => _settings.surfaceColor;
+  Color get bgColor => _settings.bgColor;
+  Color get textColor => _settings.textColor;
 
   Future<void> readJson() async {
     try {
@@ -76,8 +79,17 @@ class _Pr13PageState extends State<Pr13Page> {
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_onSettingsChange);
     readJson();
   }
+
+  @override
+  void dispose() {
+    _settings.removeListener(_onSettingsChange);
+    super.dispose();
+  }
+
+  void _onSettingsChange() => setState(() {});
 
   Future<void> _openDetail(Map<String, dynamic> doa) async {
     if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
@@ -93,7 +105,12 @@ class _Pr13PageState extends State<Pr13Page> {
             .doc(doa['title'] ?? '')
             .get();
         if (doc.exists) {
-          savedCount = doc.data()?['count'] as int?;
+          final data = doc.data();
+          if (data?['lastResetDate'] == _todayStr()) {
+            savedCount = data?['count'] as int?;
+          } else {
+            savedCount = 0;
+          }
         }
       } catch (_) {}
     }
@@ -116,14 +133,15 @@ class _Pr13PageState extends State<Pr13Page> {
   Widget build(BuildContext context) {
     final bg = bgColor;
     final surface = surfaceColor;
-    final textColor = Colors.white;
+    final text = textColor;
 
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
         title: Text('PR 13',
-            style: TextStyle(fontWeight: FontWeight.w500, color: textColor)),
+            style: TextStyle(fontWeight: FontWeight.w500, color: text)),
         backgroundColor: bg,
+        foregroundColor: text,
         surfaceTintColor: Colors.transparent,
         centerTitle: true,
       ),
@@ -141,11 +159,16 @@ class _Pr13PageState extends State<Pr13Page> {
                   final title = doa['title'] ?? '';
                   final isPR9 = title == 'PR-9';
                   final isCompleted = _completedToday[title] == true;
+                  final isDark = _settings.isDarkMode;
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 10),
-                    child: Material(
+                    decoration: BoxDecoration(
                       color: surface,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
                       borderRadius: BorderRadius.circular(20),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
@@ -167,7 +190,7 @@ class _Pr13PageState extends State<Pr13Page> {
                                 child: isCompleted
                                     ? Icon(Icons.check_circle_rounded,
                                         color: sageColor, size: 26)
-                                    : Icon(Icons.fingerprint,
+                                    : Icon(Icons.spa_rounded,
                                         color: sageColor, size: 22),
                               ),
                               const SizedBox(width: 16),
@@ -179,7 +202,7 @@ class _Pr13PageState extends State<Pr13Page> {
                                       fontWeight: FontWeight.w500,
                                       color: isCompleted
                                           ? sageColor
-                                          : textColor),
+                                          : text),
                                 ),
                               ),
                               if (isCompleted)
@@ -201,7 +224,7 @@ class _Pr13PageState extends State<Pr13Page> {
                                     '3x Pagi & Sore',
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color: Colors.white38,
+                                      color: text.withOpacity(0.38),
                                       fontWeight: FontWeight.w400,
                                     ),
                                   ),
@@ -210,7 +233,7 @@ class _Pr13PageState extends State<Pr13Page> {
                                   size: 13,
                                   color: isCompleted
                                       ? sageColor.withOpacity(0.4)
-                                      : textColor.withOpacity(0.2)),
+                                      : text.withOpacity(0.2)),
                             ],
                           ),
                         ),
