@@ -66,6 +66,22 @@
       },
       "oauth_client": [
         {
+          "client_id": "343296288430-0gpgmmf3clgv330hnsviake4v8otn745.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.kita462.quran",
+            "certificate_hash": "96772ee60df8e4a7f8a8bd3b688c8faeddb3e564"
+          }
+        },
+        {
+          "client_id": "343296288430-4rtk53a2rqdsbnhnalp6sdjbp8kp4qmp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.kita462.quran",
+            "certificate_hash": "e663aa3d7528a8c875fd0bc2ca8f8d085c2f060d"
+          }
+        },
+        {
           "client_id": "343296288430-j2b7gnkpphc9jcsij8k5jbtli81o8pb6.apps.googleusercontent.com",
           "client_type": 3
         }

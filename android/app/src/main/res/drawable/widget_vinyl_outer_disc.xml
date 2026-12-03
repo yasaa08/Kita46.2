@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 1. Vinyl Deep Black Body -->
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#141518" />
+        </shape>
+    </item>
+    <!-- 2. Outer Groove Ring -->
+    <item android:top="16dp" android:bottom="16dp" android:left="16dp" android:right="16dp">
+        <shape android:shape="oval">
+            <stroke android:width="1.2dp" android:color="#23252A" />
+        </shape>
+    </item>
+    <!-- 3. Mid Groove Ring -->
+    <item android:top="30dp" android:bottom="30dp" android:left="30dp" android:right="30dp">
+        <shape android:shape="oval">
+            <stroke android:width="1.2dp" android:color="#1F2126" />
+        </shape>
+    </item>
+    <!-- 4. Center Label Hub (Silver/Light Grey) -->
+    <item android:top="48dp" android:bottom="48dp" android:left="48dp" android:right="48dp">
+        <shape android:shape="oval">
+            <solid android:color="#C9D0D8" />
+        </shape>
+    </item>
+    <!-- 5. Center Play Circle Ring -->
+    <item android:top="58dp" android:bottom="58dp" android:left="58dp" android:right="58dp">
+        <shape android:shape="oval">
+            <solid android:color="#1C1E22" />
+        </shape>
+    </item>
+</layer-list>

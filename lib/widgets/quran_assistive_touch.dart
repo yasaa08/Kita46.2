@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/haptic_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../app_settings.dart';
 import '../quick_access_service.dart';
+import '../utils/auth_guard.dart';
 import '../main.dart';
 
 class QuranAssistiveTouch extends StatefulWidget {
+  final double? availableHeight;
   final ScrollController scrollController;
   final int surahNumber;
   final String surahName;
@@ -20,6 +23,7 @@ class QuranAssistiveTouch extends StatefulWidget {
 
   const QuranAssistiveTouch({
     super.key,
+    this.availableHeight,
     required this.scrollController,
     required this.surahNumber,
     required this.surahName,
@@ -131,14 +135,14 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
   }
 
   void _pauseResumeAutoScroll() {
-    if (_settings.hapticEnabled) HapticFeedback.selectionClick();
+    if (_settings.hapticEnabled) AppHaptics.selection();
     setState(() {
       _isAutoScrollPaused = !_isAutoScrollPaused;
     });
   }
 
   void _changeAutoScrollSpeed() {
-    if (_settings.hapticEnabled) HapticFeedback.selectionClick();
+    if (_settings.hapticEnabled) AppHaptics.selection();
     setState(() {
       if (_autoScrollSpeed == 1.0) {
         _autoScrollSpeed = 2.0;
@@ -165,7 +169,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
 
   void _openAssistiveMenu() {
     _wakeUp();
-    if (_settings.hapticEnabled) HapticFeedback.mediumImpact();
+    if (_settings.hapticEnabled) AppHaptics.medium();
 
     showModalBottomSheet(
       context: context,
@@ -223,13 +227,6 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                                 color: textColor,
                               ),
                             ),
-                            Text(
-                              "Navigasi & Alat Membaca Cepat",
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: textColor.withOpacity(0.5),
-                              ),
-                            ),
                           ],
                         ),
                       ],
@@ -250,7 +247,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                             title: "Auto Scroll",
                             subtitle: _isAutoScrolling
                                 ? "Sedang berjalan"
-                                : "Scroll santai",
+                                : "Gulir otomatis",
                             onTap: () {
                               Navigator.pop(ctx);
                               _toggleAutoScroll();
@@ -261,8 +258,8 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                         // Feature 2: Lompat Ayat / Surat
                         Expanded(
                           child: _buildMenuCard(
-                            icon: Icons.rocket_launch_rounded,
-                            iconColor: const Color(0xFF1976D2),
+                            icon: Icons.menu_book_rounded,
+                            iconColor: _sageColor,
                             title: "Lompat Surat/Ayat",
                             subtitle: "Cari ayat & surat",
                             onTap: () {
@@ -294,10 +291,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                               if (user == null || user.isAnonymous) {
                                 if (ctx.mounted) Navigator.pop(ctx);
                                 if (context.mounted) {
-                                  showTopNotification(
-                                    context,
-                                    "Harap login terlebih dahulu untuk menyimpan ke Quick Access",
-                                  );
+                                  AuthGuard.requireLogin(context);
                                 }
                                 return;
                               }
@@ -307,7 +301,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                                 await _quickAccess.removeItem(id);
                                 if (context.mounted) {
                                   showTopNotification(
-                                      context, "Dihapus dari Quick Access");
+                                      context, "Dihapus dari Akses Cepat");
                                 }
                               } else {
                                 await _quickAccess.addItem(QuickAccessItem(
@@ -322,7 +316,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                                 ));
                                 if (context.mounted) {
                                   showTopNotification(context,
-                                      "${widget.surahName} ditambahkan ke Quick Access!");
+                                      "${widget.surahName} ditambahkan ke Akses Cepat!");
                                 }
                               }
                               if (ctx.mounted) {
@@ -370,7 +364,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
 
     return InkWell(
       onTap: () {
-        if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+        if (_settings.hapticEnabled) AppHaptics.light();
         onTap();
       },
       borderRadius: BorderRadius.circular(20),
@@ -477,11 +471,11 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF1976D2).withOpacity(0.15),
+                          color: _sageColor.withOpacity(0.15),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(Icons.rocket_launch_rounded,
-                            color: Color(0xFF1976D2), size: 20),
+                        child: Icon(Icons.menu_book_rounded,
+                            color: _sageColor, size: 20),
                       ),
                       const SizedBox(width: 12),
                       Text(
@@ -636,7 +630,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                       onPressed: () {
                         if (errorText != null) {
                           if (_settings.hapticEnabled) {
-                            HapticFeedback.vibrate();
+                            AppHaptics.vibrate();
                           }
                           return;
                         }
@@ -678,7 +672,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
                           borderRadius: BorderRadius.circular(16),
                         ),
                       ),
-                      child: const Text("Buka & Lompat Sekarang",
+                      child: const Text("Buka Ayat",
                           style: TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 14)),
                     ),
@@ -698,11 +692,18 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
   Widget build(BuildContext context) {
     final screenSize = MediaQuery.of(context).size;
     final safePadding = MediaQuery.of(context).padding;
+    final availableH = widget.availableHeight ??
+        (screenSize.height - safePadding.top - kToolbarHeight);
 
-    // Initial positioning at bottom right
+    // Batas bawah memperhitungkan safePadding.bottom + 24px agar lingkaran tombol utuh
+    final bottomInset = safePadding.bottom + 24.0;
+    final rawMaxY = availableH - bottomInset - 52.0;
+    final clampedMaxY = rawMaxY < 16.0 ? 16.0 : rawMaxY;
+
+    // Initial positioning di pojok kanan bawah dengan SafeArea padding
     if (!_isInitialized) {
-      _x = screenSize.width - 68;
-      _y = screenSize.height - 230;
+      _x = screenSize.width - 68.0;
+      _y = clampedMaxY;
       _isInitialized = true;
     }
 
@@ -713,14 +714,15 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
             ? (_x + 52.0 - pillWidth)
                 .clamp(16.0, screenSize.width - pillWidth - 16.0)
             : _x.clamp(16.0, screenSize.width - pillWidth - 16.0))
-        : _x.clamp(12.0, screenSize.width - 64.0);
+        : _x.clamp(16.0, screenSize.width - 68.0);
+    final currentY = _y.clamp(16.0, clampedMaxY);
 
     return Positioned(
       left: currentX,
-      top: _y,
+      top: currentY,
       child: _isAutoScrolling
           ? _buildAutoScrollControlPill()
-          : _buildDraggableTouchDot(screenSize, safePadding),
+          : _buildDraggableTouchDot(screenSize, safePadding, clampedMaxY),
     );
   }
 
@@ -791,7 +793,7 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
             // Stop Button (Returns to AssistiveTouch)
             InkWell(
               onTap: () {
-                if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+                if (_settings.hapticEnabled) AppHaptics.light();
                 _stopAutoScroll();
               },
               borderRadius: BorderRadius.circular(20),
@@ -815,7 +817,8 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
   }
 
   /// iOS-style floating draggable dot with auto-dimming
-  Widget _buildDraggableTouchDot(Size screenSize, EdgeInsets safePadding) {
+  Widget _buildDraggableTouchDot(
+      Size screenSize, EdgeInsets safePadding, double clampedMaxY) {
     return GestureDetector(
       onPanDown: (_) => _wakeUp(),
       onPanUpdate: (details) {
@@ -824,9 +827,9 @@ class _QuranAssistiveTouchState extends State<QuranAssistiveTouch>
           _x += details.delta.dx;
           _y += details.delta.dy;
 
-          // Clamp within screen bounds
-          _x = _x.clamp(12.0, screenSize.width - 64.0);
-          _y = _y.clamp(safePadding.top + 50.0, screenSize.height - 180.0);
+          // Clamp within screen bounds dengan SafeArea 16px horizontal dan padding.bottom + 24px vertikal
+          _x = _x.clamp(16.0, screenSize.width - 68.0);
+          _y = _y.clamp(16.0, clampedMaxY);
         });
       },
       onPanEnd: (details) {

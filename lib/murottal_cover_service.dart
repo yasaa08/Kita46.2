@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'murottal_audio_service.dart';
 
 class MurottalCoverService {
   static const Map<int, String> _coverMap = {
@@ -129,9 +130,10 @@ class MurottalCoverService {
   }
 }
 
-/// A stylish widget to render Murottal Cover Art
+/// A stylish widget to render Murottal Cover Art (Photo of Syeikh / Reciter)
 class MurottalCoverWidget extends StatelessWidget {
   final int surahNumber;
+  final String? qariAvatar;
   final double size;
   final double borderRadius;
   final BoxBorder? border;
@@ -141,6 +143,7 @@ class MurottalCoverWidget extends StatelessWidget {
   const MurottalCoverWidget({
     super.key,
     required this.surahNumber,
+    this.qariAvatar,
     this.size = 52,
     this.borderRadius = 14,
     this.border,
@@ -151,15 +154,18 @@ class MurottalCoverWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const sageColor = Color(0xFFB2C8BA);
-    final assetPath = MurottalCoverService.getCoverAsset(surahNumber);
+    final audioService = MurottalAudioService();
+    final assetPath = qariAvatar ??
+        (audioService.selectedQari.avatar.isNotEmpty
+            ? audioService.selectedQari.avatar
+            : 'assets/images/qari/alafasy.jpg');
 
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: const Color(0xFF1E2822),
         borderRadius: BorderRadius.circular(borderRadius),
-        border: border,
         boxShadow: boxShadow,
       ),
       child: ClipRRect(
@@ -174,7 +180,7 @@ class MurottalCoverWidget extends StatelessWidget {
               color: const Color(0xFF242822),
               child: Center(
                 child: Icon(
-                  Icons.menu_book_rounded,
+                  Icons.person_rounded,
                   color: sageColor,
                   size: size * 0.45,
                 ),

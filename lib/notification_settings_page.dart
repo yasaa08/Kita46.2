@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'services/haptic_service.dart';
 import 'prayer_notification_service.dart';
 import 'app_settings.dart';
 
@@ -64,11 +65,11 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
             ),
             child: SwitchListTile(
               title: Text('Aktifkan Notifikasi', style: TextStyle(color: textColor, fontWeight: FontWeight.bold)),
-              subtitle: Text('Terima pengingat waktu sholat', style: TextStyle(color: textColor.withOpacity(0.6))),
+              subtitle: Text('Terima pengingat waktu sholat', style: TextStyle(color: textColor.withValues(alpha: 0.6))),
               value: _service.notificationsEnabled,
-              activeColor: sageColor,
+              activeThumbColor: sageColor,
               onChanged: (val) {
-                HapticFeedback.lightImpact();
+                AppHaptics.light();
                 _service.setNotificationsEnabled(val);
               },
             ),
@@ -112,7 +113,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                         ),
                         onSelected: _service.notificationsEnabled ? (selected) {
                           if (selected) {
-                            HapticFeedback.lightImpact();
+                            AppHaptics.light();
                             _service.setReminderMinutes(minutes);
                           }
                         } : null,
@@ -146,7 +147,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                   value: _service.enabledPrayers[prayer] ?? true,
                   activeColor: sageColor,
                   onChanged: _service.notificationsEnabled ? (val) {
-                    HapticFeedback.lightImpact();
+                    AppHaptics.light();
                     _service.setPrayerEnabled(prayer, val);
                   } : null,
                 );

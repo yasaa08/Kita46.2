@@ -1,6 +1,7 @@
 // lib/widgets/quick_nav_sheet.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/haptic_service.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../app_settings.dart';
 
@@ -43,7 +44,7 @@ class _QuickNavSheetState extends State<QuickNavSheet>
   }
 
   void _toggle() {
-    if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
+    if (AppSettings().hapticEnabled) AppHaptics.light();
     setState(() {
       _isExpanded = !_isExpanded;
       if (_isExpanded) {
@@ -185,7 +186,7 @@ class _QuickNavItemWidgetState extends State<_QuickNavItemWidget> {
       onTapDown: (_) => setState(() => _pressed = true),
       onTapUp: (_) {
         setState(() => _pressed = false);
-        if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
+        if (AppSettings().hapticEnabled) AppHaptics.light();
         widget.item.onTap();
       },
       onTapCancel: () => setState(() => _pressed = false),

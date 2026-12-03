@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'app_settings.dart';
+import 'widgets/top_notification.dart';
 
 class AboutPage extends StatefulWidget {
   final String title;
@@ -60,13 +61,11 @@ class _AboutPageState extends State<AboutPage> {
             icon: Icon(Icons.link_rounded, color: sageColor),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: widget.url));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: const Text('Link disalin ke clipboard'),
-                  backgroundColor: sageColor,
-                  duration: const Duration(seconds: 2),
-                  behavior: SnackBarBehavior.floating,
-                ),
+              showAppNotification(
+                context,
+                'Link disalin ke clipboard',
+                bgColor: sageColor,
+                icon: Icons.link_rounded,
               );
             },
           ),

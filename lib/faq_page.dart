@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'services/haptic_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'app_settings.dart';
 import 'utils/search_helper.dart';
@@ -39,44 +40,44 @@ class _FaqPageState extends State<FaqPage> {
 
   final List<Map<String, String>> _allFaqs = [
     {
-      "category": "UMUM",
-      "question": "Bagaimana cara mengubah lokasi jadwal sholat?",
-      "answer": "Buka halaman Beranda, ketuk tombol lokasi di bagian atas jadwal sholat, lalu pilih kota yang diinginkan dari daftar yang tersedia."
-    },
-    {
-      "category": "TEKNIS",
-      "question": "Mengapa notifikasi adzan tidak berbunyi?",
-      "answer": "Pastikan notifikasi aplikasi diaktifkan di Pengaturan > Pengaturan Notifikasi. Juga periksa pengaturan notifikasi di Settings HP Anda dan pastikan aplikasi tidak dibatasi oleh Battery Saver."
-    },
-    {
-      "category": "TEKNIS",
-      "question": "Apakah arah kiblat bisa digunakan offline?",
-      "answer": "Fitur arah kiblat memerlukan sensor kompas pada perangkat Anda. Fitur ini dapat bekerja tanpa koneksi internet selama sensor kompas tersedia."
+      "category": "IBADAH",
+      "question": "Apa perbedaan Mode Biasa dan Mode Mushaf saat membaca Al-Qur'an?",
+      "answer": "Mode Biasa menampilkan ayat per ayat lengkap dengan transliterasi, terjemahan Kemenag RI, dan tajwid berwarna. Ketuk ikon buku di kanan atas untuk beralih ke Mode Mushaf—tampilan 604 halaman standar Madinah yang digeser secara horizontal seperti kertas fisik."
     },
     {
       "category": "IBADAH",
-      "question": "Bagaimana cara menghitung zakat profesi?",
-      "answer": "Buka menu Kalkulator Zakat di halaman utama, pilih jenis zakat 'Profesi/Penghasilan', masukkan penghasilan bulanan Anda, dan aplikasi akan menghitung zakat yang harus dikeluarkan berdasarkan nisab."
-    },
-    {
-      "category": "UMUM",
-      "question": "Apakah data saya aman?",
-      "answer": "Ya, semua data Anda (seperti riwayat bacaan, pengaturan, dan preferensi) disimpan secara lokal di perangkat Anda (LocalStorage). Kami tidak mengumpulkan atau mengirim data pribadi ke server eksternal."
-    },
-    {
-      "category": "UMUM",
-      "question": "Bagaimana cara menghubungi tim pengembang?",
-      "answer": "Anda dapat menghubungi kami melalui email di kennanelyasa@gmail.com atau melalui tombol 'Hubungi Dukungan' di bagian bawah halaman ini."
+      "question": "Bagaimana cara mengatur Audio Murottal dan volumenya?",
+      "answer": "Buka menu Murottal atau ketuk ayat untuk memutar audio. Anda dapat memilih Qari, mengatur kecepatan putar, serta mengubah volume audio melalui ikon speaker di pemutar—tingkat volume pilihan Anda otomatis tersimpan meski berganti ayat atau surah."
     },
     {
       "category": "TEKNIS",
-      "question": "Mengapa aplikasi membutuhkan izin internet?",
-      "answer": "Izin internet digunakan untuk fitur login Google, sinkronisasi data riwayat bacaan, streaming murottal Al-Qur'an, dan mengunduh font Arab dari Google Fonts."
+      "question": "Bagaimana cara menyinkronkan Jadwal Sholat & Notifikasi Adzan?",
+      "answer": "Pilih kota atau gunakan deteksi lokasi di bagian atas Beranda, lalu aktifkan sakelar pengingat di Pengaturan > Notifikasi. Setiap kali lokasi di Beranda diubah, Saka otomatis menjadwalkan ulang notifikasi 5 waktu sholat hingga 10 hari ke depan. Pastikan izin alarm tepat waktu aktif dan aplikasi tidak dibatasi penghemat baterai."
     },
     {
       "category": "IBADAH",
-      "question": "Apa sumber terjemahan Al-Qur'an yang digunakan?",
-      "answer": "Terjemahan Al-Qur'an yang digunakan bersumber dari Kementerian Agama Republik Indonesia (Kemenag RI)."
+      "question": "Bagaimana cara menggunakan Tasbih Digital dan Hold to Reset?",
+      "answer": "Ketuk area panel tasbih pada halaman Dzikir PR 13 untuk menghitung. Gunakan ikon pengaturan di pojok kanan atas panel untuk mengubah posisi (Penuh, Kiri, Kanan) dan tinggi panel. Untuk mereset hitungan, tekan dan tahan ikon reset di pojok kiri atas panel selama ~1 detik hingga lingkaran penuh agar tidak tereset tanpa sengaja."
+    },
+    {
+      "category": "UMUM",
+      "question": "Bagaimana cara menulis Catatan Kajian dan menyisipkan ayat?",
+      "answer": "Buka menu Catatan lalu buat catatan baru. Anda dapat memformat teks (Judul, Subjudul, Tebal, Miring, Garis Bawah, Poin, dan Checklist) dari bilah bawah, serta menekan tombol 'Sisipkan Ayat' untuk memilih surah dan ayat Al-Qur'an sebagai kartu kutipan rapi. Catatan tersimpan otomatis."
+    },
+    {
+      "category": "TEKNIS",
+      "question": "Bagaimana cara menambahkan Widget Saka di layar utama HP?",
+      "answer": "Tekan lama ruang kosong di layar utama Android, pilih Widget, lalu cari Saka. Tambahkan Widget Riwayat (3×1) untuk melihat terakhir baca Al-Qur'an dan hitungan PR 13—mengetuk bagian Al-Qur'an akan langsung membuka ayat terakhir yang dibaca."
+    },
+    {
+      "category": "UMUM",
+      "question": "Apakah Saka bisa dipakai tanpa login, dan bagaimana keamanan data saya?",
+      "answer": "Bisa. Saka dapat langsung digunakan dalam Mode Tamu. Jika Anda masuk ke akun, progres PR 13, penanda terakhir baca, akses cepat, dan Catatan Kajian disimpan terisolasi pada akun pribadi Anda di Firebase Firestore (users/{uid})."
+    },
+    {
+      "category": "UMUM",
+      "question": "Bagaimana cara menghubungi pengembang Saka?",
+      "answer": "Anda dapat mengirim pertanyaan atau masukan ke kennanelyasa@gmail.com atau melalui tombol 'Hubungi Dukungan' di bagian bawah halaman ini."
     }
   ];
 
@@ -90,11 +91,11 @@ class _FaqPageState extends State<FaqPage> {
   }
 
   void _launchEmail() async {
-    HapticFeedback.mediumImpact();
+    AppHaptics.medium();
     final Uri emailLaunchUri = Uri(
       scheme: 'mailto',
       path: 'kennanelyasa@gmail.com',
-      queryParameters: {'subject': 'Dukungan Kita 46.2'}
+      queryParameters: {'subject': 'Dukungan Saka'}
     );
     if (await canLaunchUrl(emailLaunchUri)) {
       await launchUrl(emailLaunchUri);
@@ -183,7 +184,7 @@ class _FaqPageState extends State<FaqPage> {
                     ),
                     onSelected: (selected) {
                       if (selected) {
-                        HapticFeedback.lightImpact();
+                        AppHaptics.light();
                         setState(() {
                           _selectedCategory = cat;
                         });

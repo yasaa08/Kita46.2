@@ -2,6 +2,7 @@ import 'package:flutter/material.dart'; // Wajib untuk BuildContext dan Color
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'login_page.dart';
+import 'main.dart';
 import 'app_settings.dart';
 
 class DatabaseService {
@@ -77,7 +78,7 @@ void tampilkanDialogLogin(BuildContext context) {
         ],
       ),
       content: Text(
-        "Fitur simpan hanya tersedia untuk pengguna yang sudah login. Yuk masuk pakai Google agar riwayatmu aman!", 
+        "Fitur simpan hanya tersedia untuk pengguna yang sudah masuk. Yuk masuk pakai Google agar riwayatmu aman!", 
         style: TextStyle(color: textColor.withOpacity(0.7))
       ),
       actions: [
@@ -91,7 +92,7 @@ void tampilkanDialogLogin(BuildContext context) {
             if (context.mounted) {
               Navigator.pushAndRemoveUntil(
                 context,
-                MaterialPageRoute(builder: (context) => const LoginPage()),
+                buildFadeRoute(const LoginPage()),
                 (route) => false,
               );
             }

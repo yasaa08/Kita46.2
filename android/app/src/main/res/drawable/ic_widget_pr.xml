@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="26dp"
+    android:height="26dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Tasbih Ring Circle Beads -->
+    <path
+        android:fillColor="#BBDEFB"
+        android:pathData="M12,3A2,2 0 1,0 12,7A2,2 0 1,0 12,3ZM17.2,4.8A2,2 0 1,0 17.2,8.8A2,2 0 1,0 17.2,4.8ZM6.8,4.8A2,2 0 1,0 6.8,8.8A2,2 0 1,0 6.8,4.8ZM20,9.5A2,2 0 1,0 20,13.5A2,2 0 1,0 20,9.5ZM4,9.5A2,2 0 1,0 4,13.5A2,2 0 1,0 4,9.5ZM18.5,15.2A2,2 0 1,0 18.5,19.2A2,2 0 1,0 18.5,15.2ZM5.5,15.2A2,2 0 1,0 5.5,19.2A2,2 0 1,0 5.5,15.2ZM13.8,18.5A2,2 0 1,0 13.8,22.5A2,2 0 1,0 13.8,18.5ZM10.2,18.5A2,2 0 1,0 10.2,22.5A2,2 0 1,0 10.2,18.5Z" />
+</vector>

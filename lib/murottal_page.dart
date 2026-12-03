@@ -2,15 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'services/haptic_service.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'app_settings.dart';
 import 'murottal_audio_service.dart';
 import 'murottal_player_view.dart';
 import 'download_management_page.dart';
-import 'widgets/top_notification.dart';
 import 'main.dart'; // for buildSlideRoute
-import 'utils/search_helper.dart';
+import 'utils/quran_text_helper.dart';
+import 'utils/auth_guard.dart';
+import 'theme/app_typography.dart';
 
 class MurottalPage extends StatefulWidget {
   const MurottalPage({super.key});
@@ -22,11 +23,6 @@ class MurottalPage extends StatefulWidget {
 class _MurottalPageState extends State<MurottalPage> {
   final MurottalAudioService _audioService = MurottalAudioService();
   final AppSettings _settings = AppSettings();
-
-  Color get sageColor => _settings.sageColor;
-  Color get surfaceColor => _settings.surfaceColor;
-  Color get bgColor => _settings.bgColor;
-  Color get textColor => _settings.textColor;
 
   List<Map<String, dynamic>> _allSurahs = [];
   List<Map<String, dynamic>> _filteredSurahs = [];
@@ -66,7 +62,7 @@ class _MurottalPageState extends State<MurottalPage> {
         );
         Navigator.pushReplacement(
           context,
-          buildSlideRoute(const DownloadManagementPage()),
+          buildVerticalFadeRoute(const DownloadManagementPage()),
         );
       } else {
         showTopNotification(
@@ -82,7 +78,8 @@ class _MurottalPageState extends State<MurottalPage> {
   void _listenConnectivity() {
     _connectivitySub = _audioService.connectivityStream.listen((resultList) {
       if (!mounted) return;
-      final isOffline = resultList.isEmpty || resultList.every((r) => r == ConnectivityResult.none);
+      final isOffline = resultList.isEmpty ||
+          resultList.every((r) => r == ConnectivityResult.none);
       if (isOffline) {
         _checkConnectivityAndRedirect();
       }
@@ -115,11 +112,7 @@ class _MurottalPageState extends State<MurottalPage> {
         _filteredSurahs = _allSurahs.where((s) {
           final surahNum = int.tryParse(s['number']?.toString() ?? '') ?? 0;
           final surahName = (s['name'] ?? s['name_latin'] ?? '').toString();
-          return SearchHelper.matchesSurah(
-            _searchQuery,
-            surahNumber: surahNum,
-            surahName: surahName,
-          );
+          return matchesSurahQuery(surahNum, surahName, _searchQuery);
         }).toList();
       }
     });
@@ -128,7 +121,7 @@ class _MurottalPageState extends State<MurottalPage> {
   void _openFullPlayer() {
     if (_audioService.isFullPlayerOpen) return; // Prevent double-open
 
-    if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
+    if (AppSettings().hapticEnabled) AppHaptics.light();
 
     // Hide mini player immediately before navigation starts
     _audioService.setFullPlayerOpen(true);
@@ -143,7 +136,9 @@ class _MurottalPageState extends State<MurottalPage> {
             position: Tween<Offset>(
               begin: const Offset(0.0, 1.0), // Slide up like Spotify player
               end: Offset.zero,
-            ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+            ).animate(
+              CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+            ),
             child: child,
           );
         },
@@ -151,170 +146,392 @@ class _MurottalPageState extends State<MurottalPage> {
     );
   }
 
+  void _showQariPicker(BuildContext context) {
+    if (AppSettings().hapticEnabled) AppHaptics.light();
+    final currentQari = _audioService.selectedQari;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: colorScheme.surfaceContainerLow,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: cs.onSurfaceVariant.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'Pilih Qari',
+                  style: AppTypography.title(
+                    size: 18,
+                    weight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                    color: cs.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: MurottalAudioService.availableQaris.length,
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      thickness: 0.6,
+                      color: cs.outlineVariant.withValues(alpha: 0.25),
+                    ),
+                    itemBuilder: (context, index) {
+                      final qari = MurottalAudioService.availableQaris[index];
+                      final isSelected = currentQari.id == qari.id;
+
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 4),
+                        leading: ClipOval(
+                          child: Image.asset(
+                            qari.avatar,
+                            width: 42,
+                            height: 42,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Container(
+                              width: 42,
+                              height: 42,
+                              color: cs.surfaceContainerHighest,
+                              child: Icon(
+                                Icons.person_rounded,
+                                size: 20,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ),
+                        title: Text(
+                          qari.name,
+                          style: AppTypography.title(
+                            size: 14.5,
+                            weight:
+                                isSelected ? FontWeight.w700 : FontWeight.w500,
+                            color: isSelected ? cs.primary : cs.onSurface,
+                          ),
+                        ),
+                        subtitle: Text(
+                          qari.country,
+                          style: AppTypography.body(
+                            size: 12,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        trailing: isSelected
+                            ? Icon(Icons.check_rounded,
+                                color: cs.primary, size: 22)
+                            : null,
+                        onTap: () {
+                          if (AppSettings().hapticEnabled) {
+                            AppHaptics.light();
+                          }
+                          _audioService.setQari(qari);
+                          Navigator.pop(context);
+                          setState(() {});
+                          showTopNotification(
+                            context,
+                            'Qari diganti: ${qari.name}',
+                            icon: Icons.person_rounded,
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
     final currentSurah = _audioService.currentSurahNumber;
     final isAudioActive = currentSurah > 0;
 
     return Scaffold(
-      backgroundColor: bgColor,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-          onPressed: () {
-            if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
-            Navigator.pop(context);
-          },
-        ),
-        title: const Text(
-          'Murottal Al-Qur\'an',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-        ),
-        actions: [
-          IconButton(
-            icon: Icon(Icons.download_done_rounded, color: sageColor, size: 22),
-            tooltip: 'Kelola Unduhan',
-            onPressed: () {
-              if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
-              Navigator.push(context, buildSlideRoute(const DownloadManagementPage()));
-            },
-          ),
-          const SizedBox(width: 6),
-        ],
-      ),
-      body: Stack(
-        children: [
-          CustomScrollView(
-            slivers: [
-              // 1. Search Bar
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                  child: Container(
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: surfaceColor,
-                      borderRadius: BorderRadius.circular(23),
-                      border: Border.all(
-                        color: _settings.isDarkMode
-                            ? sageColor.withOpacity(0.2)
-                            : const Color(0xFFE2E0D8),
-                      ),
-                      boxShadow: _settings.isDarkMode
-                          ? null
-                          : [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.03),
-                                blurRadius: 8,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
+      backgroundColor: scaffoldBg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // ── Header Ringkas (Back + Pill Search + Kelola Unduhan) ─────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: Icon(
+                      Icons.arrow_back_rounded,
+                      color: colorScheme.onSurface,
+                      size: 24,
                     ),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Row(
-                      children: [
-                        Icon(Icons.search_rounded, color: sageColor, size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _searchCtrl,
-                            onChanged: _onSearch,
-                            style: TextStyle(color: textColor, fontSize: 13),
-                            decoration: InputDecoration(
-                              hintText: 'Cari surat (Al-Kahf, Yasin, 67)...',
-                              hintStyle: TextStyle(
-                                color: _settings.isDarkMode
-                                    ? Colors.white38
-                                    : const Color(0xFF7A7F75),
-                                fontSize: 13,
-                              ),
-                              border: InputBorder.none,
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        if (_searchQuery.isNotEmpty)
-                          GestureDetector(
-                            onTap: () {
-                              _searchCtrl.clear();
-                              _onSearch('');
-                            },
-                            child: Icon(
-                              Icons.close_rounded,
-                              color: _settings.isDarkMode
-                                  ? Colors.white54
-                                  : const Color(0xFF6B7066),
-                              size: 18,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              // 2. Surah List Count Header
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '114 SURAT LENGKAP',
-                        style: TextStyle(
-                          color: _settings.isDarkMode
-                              ? Colors.white54
-                              : const Color(0xFF6B7066),
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                      Text(
-                        '${_filteredSurahs.length} Surat',
-                        style: TextStyle(
-                          color: sageColor,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // 3. Surah List Items
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(20, 4, 20, isAudioActive ? 90 : 30),
-                sliver: SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final surah = _filteredSurahs[index];
-                      return _buildSurahTile(surah, index);
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 40, minHeight: 40),
+                    onPressed: () {
+                      if (AppSettings().hapticEnabled) {
+                        AppHaptics.light();
+                      }
+                      Navigator.pop(context);
                     },
-                    childCount: _filteredSurahs.length,
                   ),
-                ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Container(
+                      height: 46,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(
+                        color: colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.search_rounded,
+                            color: colorScheme.onSurfaceVariant,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _searchCtrl,
+                              onChanged: _onSearch,
+                              cursorColor: colorScheme.primary,
+                              style: AppTypography.body(
+                                size: 14,
+                                color: colorScheme.onSurface,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Cari surah...',
+                                hintStyle: AppTypography.body(
+                                  size: 14,
+                                  color: colorScheme.onSurfaceVariant
+                                      .withValues(alpha: 0.7),
+                                ),
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                          ),
+                          if (_searchQuery.isNotEmpty)
+                            GestureDetector(
+                              onTap: () {
+                                _searchCtrl.clear();
+                                _onSearch('');
+                              },
+                              child: Icon(
+                                Icons.close_rounded,
+                                color: colorScheme.onSurfaceVariant,
+                                size: 18,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    icon: Icon(
+                      Icons.download_done_rounded,
+                      color: colorScheme.onSurfaceVariant,
+                      size: 22,
+                    ),
+                    tooltip: 'Kelola Unduhan',
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 40, minHeight: 40),
+                    onPressed: () {
+                      if (AppSettings().hapticEnabled) {
+                        AppHaptics.light();
+                      }
+                      Navigator.push(
+                        context,
+                        buildVerticalFadeRoute(const DownloadManagementPage()),
+                      );
+                    },
+                  ),
+                ],
               ),
-            ],
-          ),
-        ],
+            ),
+
+            // ── Konten Scroll: Kartu Qari + Daftar Surah Borderless ──────────
+            Expanded(
+              child: CustomScrollView(
+                slivers: [
+                  // Kartu Qari Saat Ini
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                      child: Material(
+                        color: colorScheme.surfaceContainer,
+                        borderRadius: BorderRadius.circular(22),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => _showQariPicker(context),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 14),
+                            child: Row(
+                              children: [
+                                ClipOval(
+                                  child: Image.asset(
+                                    _audioService.selectedQari.avatar,
+                                    width: 44,
+                                    height: 44,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                      width: 44,
+                                      height: 44,
+                                      color: colorScheme.surfaceContainerHighest,
+                                      child: Icon(
+                                        Icons.person_rounded,
+                                        color: colorScheme.primary,
+                                        size: 22,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'QARI SAAT INI',
+                                        style: AppTypography.label(
+                                          size: 10.5,
+                                          weight: FontWeight.w700,
+                                          letterSpacing: 0.8,
+                                          color: colorScheme.primary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _audioService.selectedQari.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.title(
+                                          size: 15,
+                                          weight: FontWeight.w700,
+                                          color: colorScheme.onSurface,
+                                        ),
+                                      ),
+                                      Text(
+                                        _audioService.selectedQari.country,
+                                        style: AppTypography.body(
+                                          size: 12,
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'Ganti',
+                                      style: AppTypography.label(
+                                        size: 13,
+                                        weight: FontWeight.w600,
+                                        color: colorScheme.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 18,
+                                      color: colorScheme.primary,
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Label Tunggal: DAFTAR SURAH
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                      child: Text(
+                        'DAFTAR SURAH',
+                        style: AppTypography.label(
+                          size: 11,
+                          weight: FontWeight.w700,
+                          letterSpacing: 0.9,
+                          color: colorScheme.onSurfaceVariant
+                              .withValues(alpha: 0.72),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Daftar Surah Borderless
+                  SliverPadding(
+                    padding: EdgeInsets.only(bottom: isAudioActive ? 92 : 28),
+                    sliver: SliverList.separated(
+                      itemCount: _filteredSurahs.length,
+                      separatorBuilder: (context, index) => Divider(
+                        height: 1,
+                        thickness: 0.6,
+                        indent: 64,
+                        endIndent: 20,
+                        color:
+                            colorScheme.outlineVariant.withValues(alpha: 0.25),
+                      ),
+                      itemBuilder: (context, index) {
+                        final surah = _filteredSurahs[index];
+                        return _buildSurahTile(surah, colorScheme);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
+  // ─── Surah List Tile (Borderless Editorial) ────────────────────────────────
 
-
-  // ─── Surah List Tile ───────────────────────────────────────────────────────
-
-  Widget _buildSurahTile(Map<String, dynamic> surah, int index) {
+  Widget _buildSurahTile(
+      Map<String, dynamic> surah, ColorScheme colorScheme) {
     final sNum = surah['number'] as int;
-    final nameLatin = surah['name'] as String;
+    final nameLatin = getIndonesianSurahName(sNum, surah['name'] as String);
     final revelation = surah['revelation'] as String? ?? 'Makkiyah';
     final ayahCount = surah['numberOfAyahs'] as int? ?? 7;
 
@@ -323,212 +540,175 @@ class _MurottalPageState extends State<MurottalPage> {
     final isDownloaded = _audioService.downloadedSurahs.contains(sNum);
     final isDownloading = _audioService.downloadProgress.containsKey(sNum);
     final downloadProgress = _audioService.downloadProgress[sNum] ?? 0.0;
-    final isDark = _settings.isDarkMode;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: isCurrent
-            ? (isDark ? surfaceColor : _settings.containerColor)
-            : surfaceColor,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: isCurrent
-              ? sageColor
-              : (isDark ? Colors.white10 : const Color(0xFFE8E7E0)),
-          width: isCurrent ? 1.4 : 1.0,
-        ),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.02),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
+    return InkWell(
+      onTap: () {
+        if (AppSettings().hapticEnabled) AppHaptics.light();
+        if (isCurrent) {
+          _openFullPlayer();
+        } else {
+          _audioService.playSurah(
+            surahNumber: sNum,
+            surahName: nameLatin,
+            initialAyah: 1,
+          );
+          _openFullPlayer();
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Row(
+          children: [
+            // Nomor surah polos
+            SizedBox(
+              width: 32,
+              child: Text(
+                sNum.toString(),
+                style: AppTypography.title(
+                  size: 14,
+                  weight: FontWeight.w600,
+                  color: colorScheme.primary,
                 ),
-              ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: () {
-            if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
-            if (isCurrent) {
-              _openFullPlayer();
-            } else {
-              _audioService.playSurah(
-                surahNumber: sNum,
-                surahName: nameLatin,
-                initialAyah: 1,
-              );
-              _openFullPlayer();
-            }
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                // Surah Number Badge
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: isCurrent
-                        ? sageColor
-                        : (isDark ? surfaceColor : const Color(0xFFF2F5F3)),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isCurrent
-                          ? Colors.transparent
-                          : _settings.containerBorderColor,
-                    ),
-                  ),
-                  child: Center(
-                    child: Text(
-                      sNum.toString(),
-                      style: TextStyle(
-                        color: isCurrent
-                            ? (isDark ? const Color(0xFF1A1C19) : Colors.white)
-                            : sageColor,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-
-                // Surah Info
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              nameLatin,
-                              style: TextStyle(
-                                color: isCurrent ? sageColor : textColor,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (isPlaying) ...[
-                            const SizedBox(width: 8),
-                            Icon(Icons.graphic_eq_rounded, color: sageColor, size: 16),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '$revelation • $ayahCount Ayat',
-                        style: TextStyle(
-                          color: isDark ? Colors.white54 : const Color(0xFF5A5F56),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Download Button
-                IconButton(
-                  icon: isDownloading
-                      ? SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            value: downloadProgress,
-                            strokeWidth: 2,
-                            color: sageColor,
-                          ),
-                        )
-                      : Icon(
-                          isDownloaded
-                              ? Icons.check_circle_rounded
-                              : Icons.arrow_circle_down_outlined,
-                          color: isDownloaded
-                              ? sageColor
-                              : (isDark ? Colors.white38 : const Color(0xFF7A7F75)),
-                          size: 22,
-                        ),
-                  onPressed: () async {
-                    if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
-                    if (isDownloaded) {
-                      showTopNotification(
-                        context,
-                        'Surah $nameLatin sudah tersimpan offline (${_audioService.selectedQari.name})',
-                        icon: Icons.check_circle_rounded,
-                      );
-                    } else if (!isDownloading) {
-                      final online = await _audioService.isOnline();
-                      if (!online && context.mounted) {
-                        showTopNotification(
-                          context,
-                          'Tidak ada internet untuk mengunduh audio',
-                          icon: Icons.wifi_off_rounded,
-                          bgColor: Colors.orangeAccent,
-                        );
-                        return;
-                      }
-                      if (context.mounted) {
-                        showTopNotification(
-                          context,
-                          'Mengunduh Surah $nameLatin (${_audioService.selectedQari.name})...',
-                          icon: Icons.download_rounded,
-                        );
-                      }
-                      await _audioService.downloadSurah(sNum, ayahCount);
-                      if (context.mounted && _audioService.lastError == null) {
-                        showTopNotification(
-                          context,
-                          'Surah $nameLatin berhasil disimpan offline!',
-                          icon: Icons.check_circle_rounded,
-                        );
-                      }
-                    }
-                  },
-                ),
-
-                // Play / Pause Icon Button
-                IconButton(
-                  icon: Icon(
-                    isPlaying
-                        ? Icons.pause_circle_filled_rounded
-                        : Icons.play_circle_fill_rounded,
-                    color: isCurrent
-                        ? sageColor
-                        : (isDark ? Colors.white70 : const Color(0xFF333830)),
-                    size: 32,
-                  ),
-                  onPressed: () {
-                    if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
-                    if (isCurrent) {
-                      _audioService.togglePlayPause();
-                    } else {
-                      _audioService.playSurah(
-                        surahNumber: sNum,
-                        surahName: nameLatin,
-                        initialAyah: 1,
-                      );
-                      _openFullPlayer();
-                    }
-                  },
-                ),
-              ],
+              ),
             ),
-          ),
+            const SizedBox(width: 12),
+
+            // Info Surah
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    nameLatin,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.title(
+                      size: 16,
+                      weight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                      color: isCurrent
+                          ? colorScheme.primary
+                          : colorScheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$revelation • $ayahCount Ayat',
+                    style: AppTypography.body(
+                      size: 12,
+                      weight: FontWeight.w400,
+                      color:
+                          colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Tombol Unduh Minimalis (tanpa lingkaran border)
+            IconButton(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              icon: isDownloading
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        value: downloadProgress,
+                        strokeWidth: 2,
+                        color: colorScheme.primary,
+                      ),
+                    )
+                  : Icon(
+                      isDownloaded
+                          ? Icons.check_rounded
+                          : Icons.arrow_downward_rounded,
+                      color: isDownloaded
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant
+                              .withValues(alpha: 0.7),
+                      size: 20,
+                    ),
+              onPressed: () async {
+                if (!AuthGuard.requireLogin(context)) return;
+                if (AppSettings().hapticEnabled) AppHaptics.light();
+                if (isDownloaded) {
+                  showTopNotification(
+                    context,
+                    'Surah $nameLatin sudah tersimpan offline (${_audioService.selectedQari.name})',
+                    icon: Icons.check_circle_rounded,
+                  );
+                } else if (!isDownloading) {
+                  final online = await _audioService.isOnline();
+                  if (!online && context.mounted) {
+                    showTopNotification(
+                      context,
+                      'Tidak ada internet untuk mengunduh audio',
+                      icon: Icons.wifi_off_rounded,
+                      bgColor: Colors.orangeAccent,
+                    );
+                    return;
+                  }
+                  if (context.mounted) {
+                    showTopNotification(
+                      context,
+                      'Mengunduh Surah $nameLatin (${_audioService.selectedQari.name})...',
+                      icon: Icons.download_rounded,
+                    );
+                  }
+                  await _audioService.downloadSurah(sNum, ayahCount);
+                  if (context.mounted && _audioService.lastError == null) {
+                    showTopNotification(
+                      context,
+                      'Surah $nameLatin berhasil disimpan offline!',
+                      icon: Icons.check_circle_rounded,
+                    );
+                  }
+                }
+              },
+            ),
+            const SizedBox(width: 6),
+
+            // Tombol Play Bulat 36x36
+            Material(
+              color: isPlaying
+                  ? colorScheme.primary
+                  : colorScheme.surfaceContainerHighest,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  if (AppSettings().hapticEnabled) AppHaptics.light();
+                  if (isCurrent) {
+                    _audioService.togglePlayPause();
+                  } else {
+                    _audioService.playSurah(
+                      surahNumber: sNum,
+                      surahName: nameLatin,
+                      initialAyah: 1,
+                    );
+                    _openFullPlayer();
+                  }
+                },
+                child: SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: Icon(
+                    isPlaying
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    color: isPlaying
+                        ? colorScheme.onPrimary
+                        : colorScheme.onSurface,
+                    size: 20,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
-    )
-        .animate()
-        .fadeIn(duration: 200.ms, delay: (index * 25).clamp(0, 300).ms)
-        .slideY(begin: 0.12, end: 0, curve: Curves.easeOutCubic);
+    );
   }
 }

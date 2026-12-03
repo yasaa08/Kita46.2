@@ -33,6 +33,7 @@ dependencies:
   flutter_local_notifications: ^20.1.0
   timezone: ^0.10.1
   flutter_islamic_icons: ^1.0.2
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_test:
@@ -44,7 +45,9 @@ dev_dependencies:
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
-  image_path: "assets/images/kita462logobg.png"
+  image_path: "assets/images/kita462logo.png"
+  adaptive_icon_background: "#1A1C19"
+  adaptive_icon_foreground: "assets/images/kita462logo_adaptive_fg.png"
   min_sdk_android: 21
 
 # Konfigurasi khusus flutter (sejajar di kiri)
@@ -57,7 +60,9 @@ flutter:
     - assets/surah/
     - assets/list_surah.json
     - assets/images/
+    - assets/images/onboard/
     - assets/images/covermurotal/
+    - assets/images/qari/
     - assets/images/masjid/
     - assets/videos/
     - assets/videos/murotal/

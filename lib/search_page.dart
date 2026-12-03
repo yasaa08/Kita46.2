@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'services/haptic_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import 'main.dart';
 import 'app_settings.dart';
+import 'utils/quran_text_helper.dart';
 import 'utils/search_helper.dart';
 
 // Import halaman kategori
@@ -36,67 +38,28 @@ class _SearchPageState extends State<SearchPage> {
 
   List<String> _searchHistory = [];
   String _query = '';
-
-  // ─── Dynamic Colors ──────────────────────────────────────────────────────
-  Color get _bgColor => _settings.bgColor;
-  Color get _surfaceColor => _settings.surfaceColor;
-  Color get _sageColor => _settings.sageColor;
-  Color get _textColor => _settings.textColor;
+  String _selectedCategory = 'Semua';
 
   // ─── Kategori ────────────────────────────────────────────────────────────
-  static final _categories = [
-    {
-      'label': 'Surat',
-      'icon': Icons.auto_stories_rounded,
-      'lightColor': const Color(0xFF1B6B46),
-      'lightBg': const Color(0xFFE8F5E9),
-      'lightBorder': const Color(0xFFC8E6C9),
-      'darkColor': const Color(0xFFB2C8BA),
-    },
-    {
-      'label': 'Doa',
-      'icon': Icons.self_improvement_rounded,
-      'lightColor': const Color(0xFF1D4ED8),
-      'lightBg': const Color(0xFFEFF6FF),
-      'lightBorder': const Color(0xFFBFDBFE),
-      'darkColor': const Color(0xFFD2E0FB),
-    },
-    {
-      'label': 'Sholat',
-      'icon': Icons.mosque_rounded,
-      'lightColor': const Color(0xFFBE123C),
-      'lightBg': const Color(0xFFFFF1F2),
-      'lightBorder': const Color(0xFFFECDD3),
-      'darkColor': const Color(0xFFFFE5E5),
-    },
-    {
-      'label': 'PR 13',
-      'icon': Icons.spa_rounded,
-      'lightColor': const Color(0xFF0F766E),
-      'lightBg': const Color(0xFFF0FDFA),
-      'lightBorder': const Color(0xFF99F6E4),
-      'darkColor': const Color(0xFFCDE8E5),
-    },
-    {
-      'label': 'Asmaul Husna',
-      'icon': Icons.tag_rounded,
-      'lightColor': const Color(0xFFB45309),
-      'lightBg': const Color(0xFFFFFBEB),
-      'lightBorder': const Color(0xFFFDE68A),
-      'darkColor': const Color(0xFFEADFB4),
-    },
+  static const _categories = [
+    'Semua',
+    'Surat',
+    'Doa',
+    'Sholat',
+    'PR 13',
+    'Asmaul Husna',
   ];
 
   // ─── Pencarian Populer ───────────────────────────────────────────────────
   static const _popularSearches = [
     'Doa Perlindungan Asad',
     'Al-Hasyr',
-    'Ya-sin',
+    'Ya-Sin',
     'Al-Fatihah',
     'Ar-Rahman',
     'Dhuha',
     'Sholat Hajat',
-    'Pr-9',
+    'PR 9',
     'Doa Mohon diselamatkan dari neraka',
   ];
 
@@ -160,6 +123,14 @@ class _SearchPageState extends State<SearchPage> {
   List<Map<String, dynamic>> get _filteredResults {
     if (_query.trim().isEmpty) return [];
     return widget.searchData.where((item) {
+      if (item['type'] == 'Surah' && item['data'] is Map<String, dynamic>) {
+        final data = item['data'] as Map<String, dynamic>;
+        final surahNum = int.tryParse(data['number']?.toString() ?? '') ?? 0;
+        final rawName =
+            (data['name_latin'] ?? data['name'] ?? item['title'] ?? '')
+                .toString();
+        return matchesSurahQuery(surahNum, rawName, _query);
+      }
       return SearchHelper.matchesGeneral(
         _query,
         title: (item['title'] ?? '').toString(),
@@ -173,18 +144,21 @@ class _SearchPageState extends State<SearchPage> {
   // ─── Navigation ──────────────────────────────────────────────────────────
 
   void _navigate(Map<String, dynamic> item) {
-    if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+    if (_settings.hapticEnabled) AppHaptics.light();
     _addToHistory(item['title'] ?? _query);
 
     if (item['type'] == 'Menu') {
-      Navigator.push(context, buildSlideRoute(item['page']));
+      Navigator.push(context, buildParallaxSlideRoute(item['page']));
     } else if (item['type'] == 'Surah') {
+      final surahNum = int.parse(item['data']['number'].toString());
+      final rawName =
+          (item['data']['name_latin'] ?? item['data']['name'] ?? '').toString();
       Navigator.push(
         context,
-        buildSlideRoute(
+        buildParallaxSlideRoute(
           DetailSurahPage(
-            surahNumber: int.parse(item['data']['number'].toString()),
-            surahName: item['data']['name_latin'] ?? item['data']['name'],
+            surahNumber: surahNum,
+            surahName: getIndonesianSurahName(surahNum, rawName),
             revelation: item['data']['revelation'] ?? '',
           ),
         ),
@@ -192,23 +166,23 @@ class _SearchPageState extends State<SearchPage> {
     } else if (item['type'] == 'Sholat') {
       Navigator.push(
         context,
-        buildSlideRoute(DetailSholatPage(sholatData: item['data'])),
+        buildParallaxSlideRoute(DetailSholatPage(sholatData: item['data'])),
       );
     } else if (item['type'] == 'PR 13') {
       Navigator.push(
         context,
-        buildSlideRoute(Pr13DetailPage(doaData: item['data'])),
+        buildParallaxSlideRoute(Pr13DetailPage(doaData: item['data'])),
       );
     } else if (item['type'] == 'Doa') {
       Navigator.push(
         context,
-        buildSlideRoute(DetailDoaPage(doaData: item['data'])),
+        buildParallaxSlideRoute(DetailDoaPage(doaData: item['data'])),
       );
     }
   }
 
   void _navigateToCategory(String label) {
-    if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+    if (_settings.hapticEnabled) AppHaptics.light();
     Widget page;
     switch (label) {
       case 'Surat':
@@ -229,11 +203,11 @@ class _SearchPageState extends State<SearchPage> {
       default:
         return;
     }
-    Navigator.push(context, buildSlideRoute(page));
+    Navigator.push(context, buildParallaxSlideRoute(page));
   }
 
   void _searchFromChip(String text) {
-    if (_settings.hapticEnabled) HapticFeedback.lightImpact();
+    if (_settings.hapticEnabled) AppHaptics.light();
     setState(() {
       _query = text;
       _controller.text = text;
@@ -248,194 +222,206 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final isSearching = _query.isNotEmpty;
-    final isDark = _settings.isDarkMode;
+    final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      backgroundColor: _bgColor,
-      appBar: AppBar(
-        title: Text(
-          'Pencarian',
-          style: TextStyle(fontWeight: FontWeight.w600, color: _textColor),
-        ),
-        backgroundColor: _bgColor,
-        surfaceTintColor: Colors.transparent,
-        centerTitle: true,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded, color: _sageColor, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: Column(
-        children: [
-          // ── Search Field ──────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-            child: Container(
-              height: 48,
-              decoration: BoxDecoration(
-                color: _surfaceColor,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: isDark
-                      ? _sageColor.withOpacity(_focusNode.hasFocus ? 0.6 : 0.25)
-                      : (_focusNode.hasFocus ? _sageColor : const Color(0xFFD4D2C9)),
-                  width: 1.2,
-                ),
-                boxShadow: isDark
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.03),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-              ),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // ── Header & Search Bar (Back Button + Pill Search Field) ────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Row(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(left: 16),
-                    child: Icon(
-                      Icons.search_rounded,
-                      color: _sageColor,
-                      size: 20,
+                  IconButton(
+                    icon: Icon(
+                      Icons.arrow_back_rounded,
+                      color: colorScheme.onSurface,
+                      size: 24,
                     ),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                    onPressed: () => Navigator.pop(context),
                   ),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      focusNode: _focusNode,
-                      style: TextStyle(
-                        color: _textColor,
-                        fontSize: 14,
+                    child: Container(
+                      height: 48,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(
+                        color: colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(999),
                       ),
-                      decoration: InputDecoration(
-                        hintText: 'Cari surah, doa, sholat...',
-                        hintStyle: TextStyle(
-                          color: isDark ? Colors.white38 : const Color(0xFF7A7F75),
-                          fontSize: 14,
-                        ),
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 14,
-                        ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.search_rounded,
+                            color: colorScheme.onSurfaceVariant,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _controller,
+                              focusNode: _focusNode,
+                              style: TextStyle(
+                                color: colorScheme.onSurface,
+                                fontSize: 14,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Cari surah, doa, sholat...',
+                                hintStyle: TextStyle(
+                                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.75),
+                                  fontSize: 14,
+                                ),
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                              ),
+                              onChanged: (val) => setState(() => _query = val),
+                              textInputAction: TextInputAction.search,
+                              onSubmitted: (val) {
+                                if (val.trim().isNotEmpty) {
+                                  _addToHistory(val.trim());
+                                }
+                              },
+                            ),
+                          ),
+                          if (_query.isNotEmpty)
+                            GestureDetector(
+                              onTap: () {
+                                _controller.clear();
+                                setState(() => _query = '');
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 8),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  color: colorScheme.onSurfaceVariant,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                      onChanged: (val) => setState(() => _query = val),
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: (val) {
-                        if (val.trim().isNotEmpty) {
-                          _addToHistory(val.trim());
-                        }
-                      },
                     ),
                   ),
-                  if (_query.isNotEmpty)
-                    GestureDetector(
-                      onTap: () {
-                        _controller.clear();
-                        setState(() => _query = '');
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: Icon(
-                          Icons.close_rounded,
-                          color: isDark ? Colors.white54 : const Color(0xFF6B7066),
-                          size: 20,
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
-          ),
 
-          // ── Content ───────────────────────────────────────────────────
-          Expanded(
-            child: isSearching ? _buildSearchResults() : _buildIdleContent(),
-          ),
-        ],
+            // ── Content ───────────────────────────────────────────────────
+            Expanded(
+              child: isSearching ? _buildSearchResults() : _buildIdleContent(),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  // ─── Idle Content (History + Kategori + Populer) ─────────────────────────
+  // ─── Idle Content (Kategori + Populer + Pilihan + Riwayat) ───────────────
 
   Widget _buildIdleContent() {
-    final isDark = _settings.isDarkMode;
+    final colorScheme = Theme.of(context).colorScheme;
 
     return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Riwayat Pencarian ──────────────────────────────────────
-          if (_searchHistory.isNotEmpty) ...[
-            _buildSectionHeader(
-              'Riwayat Pencarian',
-              trailing: GestureDetector(
-                onTap: () {
-                  if (_settings.hapticEnabled) HapticFeedback.lightImpact();
-                  _clearHistory();
-                },
-                child: Text(
-                  'Hapus Semua',
-                  style: TextStyle(
-                    color: _sageColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ).animate().fadeIn(duration: 300.ms),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _searchHistory.asMap().entries.map((entry) {
-                final i = entry.key;
-                final text = entry.value;
-                return _buildHistoryChip(text, i);
-              }).toList(),
-            ).animate().fadeIn(delay: 100.ms, duration: 300.ms),
-            const SizedBox(height: 28),
-          ],
-
+          // ── 1. Kategori Pencarian ──────────────────────────────────────
           _buildSectionHeader('Kategori Pencarian')
               .animate()
-              .fadeIn(delay: 150.ms, duration: 300.ms),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: _categories.asMap().entries.map((entry) {
-              final i = entry.key;
-              final cat = entry.value;
-              return Expanded(
-                child: _buildCategoryIcon(cat, i),
-              );
-            }).toList(),
-          ).animate().fadeIn(delay: 200.ms, duration: 400.ms).slideY(
-                begin: 0.1,
-                duration: 400.ms,
-                curve: Curves.easeOutCubic,
-              ),
-          const SizedBox(height: 28),
+              .fadeIn(duration: 250.ms),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: _categories.asMap().entries.map((entry) {
+                final i = entry.key;
+                final label = entry.value;
+                final isLast = i == _categories.length - 1;
+                final isActive = _selectedCategory == label;
 
-          // ── Pencarian Populer ──────────────────────────────────────
+                return Padding(
+                  padding: EdgeInsets.only(right: isLast ? 0 : 8),
+                  child: InkWell(
+                    onTap: () {
+                      if (_settings.hapticEnabled) AppHaptics.light();
+                      setState(() => _selectedCategory = label);
+                      if (label != 'Semua') {
+                        _navigateToCategory(label);
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(
+                        color: isActive ? colorScheme.primary : colorScheme.surfaceContainer,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          color: isActive ? colorScheme.onPrimary : colorScheme.onSurface,
+                          fontSize: 13,
+                          fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ).animate().fadeIn(delay: 50.ms, duration: 300.ms),
+          const SizedBox(height: 24),
+
+          // ── 2. Pencarian Populer ──────────────────────────────────────
           _buildSectionHeader('Pencarian Populer')
               .animate()
-              .fadeIn(delay: 250.ms, duration: 300.ms),
-          const SizedBox(height: 10),
+              .fadeIn(delay: 100.ms, duration: 250.ms),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
-            runSpacing: 8,
+            runSpacing: 10,
             children: _popularSearches.asMap().entries.map((entry) {
               final i = entry.key;
               final text = entry.value;
               return _buildPopularChip(text, i);
             }).toList(),
-          ).animate().fadeIn(delay: 300.ms, duration: 400.ms).slideY(
-              begin: 0.05, duration: 400.ms, curve: Curves.easeOutCubic),
+          ).animate().fadeIn(delay: 150.ms, duration: 300.ms),
+
+          // ── 3. Riwayat Pencarian (Dinamis) ───────────────────────────
+          if (_searchHistory.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            _buildSectionHeader(
+              'Terakhir Dicari',
+              trailing: GestureDetector(
+                onTap: () {
+                  if (_settings.hapticEnabled) AppHaptics.light();
+                  _clearHistory();
+                },
+                child: Text(
+                  'Hapus semua',
+                  style: TextStyle(
+                    color: colorScheme.primary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ).animate().fadeIn(delay: 200.ms, duration: 250.ms),
+            const SizedBox(height: 8),
+            _buildHistoryList(colorScheme)
+                .animate()
+                .fadeIn(delay: 250.ms, duration: 300.ms),
+          ],
 
           const SizedBox(height: 40),
         ],
@@ -447,7 +433,7 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _buildSearchResults() {
     final results = _filteredResults;
-    final isDark = _settings.isDarkMode;
+    final colorScheme = Theme.of(context).colorScheme;
 
     if (results.isEmpty) {
       return Center(
@@ -457,13 +443,13 @@ class _SearchPageState extends State<SearchPage> {
             Icon(
               Icons.search_off_rounded,
               size: 56,
-              color: isDark ? Colors.white24 : const Color(0xFFC4C2B8),
+              color: colorScheme.onSurfaceVariant.withValues(alpha: 0.35),
             ),
             const SizedBox(height: 16),
             Text(
               'Tidak ditemukan untuk "$_query"',
               style: TextStyle(
-                color: isDark ? Colors.white54 : const Color(0xFF5A5F56),
+                color: colorScheme.onSurfaceVariant,
                 fontSize: 14,
                 fontWeight: FontWeight.w500,
               ),
@@ -473,9 +459,15 @@ class _SearchPageState extends State<SearchPage> {
       ).animate().fadeIn(duration: 300.ms);
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    return ListView.separated(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       itemCount: results.length,
+      separatorBuilder: (_, __) => Divider(
+        height: 1,
+        thickness: 1,
+        color: colorScheme.outlineVariant.withValues(alpha: 0.25),
+      ),
       itemBuilder: (ctx, i) {
         final item = results[i];
         return _buildResultTile(item, i);
@@ -486,14 +478,14 @@ class _SearchPageState extends State<SearchPage> {
   // ─── UI Components ───────────────────────────────────────────────────────
 
   Widget _buildSectionHeader(String title, {Widget? trailing}) {
-    final isDark = _settings.isDarkMode;
+    final colorScheme = Theme.of(context).colorScheme;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
           title.toUpperCase(),
           style: TextStyle(
-            color: isDark ? Colors.white54 : const Color(0xFF5A5F56),
+            color: colorScheme.onSurfaceVariant,
             fontSize: 11.5,
             fontWeight: FontWeight.w700,
             letterSpacing: 1.0,
@@ -504,228 +496,126 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  Widget _buildHistoryChip(String text, int index) {
-    return GestureDetector(
-      onTap: () => _searchFromChip(text),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.7,
-        ),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: _surfaceColor,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: _sageColor.withOpacity(0.2),
+  Widget _buildHistoryList(ColorScheme colorScheme) {
+    final recentItems = _searchHistory.take(5).toList();
+
+    return Column(
+      children: [
+        for (int i = 0; i < recentItems.length; i++) ...[
+          if (i > 0)
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: colorScheme.outlineVariant.withValues(alpha: 0.2),
             ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.history_rounded,
-                size: 14,
-                color: _textColor.withOpacity(0.35),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  text,
-                  style: TextStyle(
-                    color: _textColor.withOpacity(0.75),
-                    fontSize: 13,
+          InkWell(
+            onTap: () => _searchFromChip(recentItems[i]),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      recentItems[i],
+                      style: TextStyle(
+                        color: colorScheme.onSurface,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      if (_settings.hapticEnabled) AppHaptics.light();
+                      _removeFromHistory(recentItems[i]);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              GestureDetector(
-                onTap: () {
-                  if (_settings.hapticEnabled) HapticFeedback.lightImpact();
-                  _removeFromHistory(text);
-                },
-                child: Icon(
-                  Icons.close_rounded,
-                  size: 14,
-                  color: _textColor.withOpacity(0.3),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    )
-        .animate(delay: Duration(milliseconds: index * 50))
-        .fadeIn(duration: 250.ms)
-        .slideX(begin: 0.05);
-  }
-
-  Widget _buildCategoryIcon(
-    Map<String, dynamic> cat,
-    int index,
-  ) {
-    final isDark = _settings.isDarkMode;
-    final label = cat['label'] as String;
-    final icon = cat['icon'] as IconData;
-    final color = isDark ? (cat['darkColor'] as Color) : (cat['lightColor'] as Color);
-
-    return GestureDetector(
-      onTap: () => _navigateToCategory(label),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 50,
-            height: 50,
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.15),
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: Icon(icon, color: color, size: 22),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Text(
-              label,
-              style: TextStyle(
-                color: _textColor.withOpacity(0.7),
-                fontSize: 10,
-                fontWeight: FontWeight.w500,
-              ),
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
-      ),
+      ],
     );
   }
 
   Widget _buildPopularChip(String text, int index) {
+    final colorScheme = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: () => _searchFromChip(text),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: _sageColor.withOpacity(0.2)),
+          color: colorScheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(999),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.trending_up_rounded,
-              size: 14,
-              color: _sageColor.withOpacity(0.5),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              text,
-              style: TextStyle(
-                color: _textColor.withOpacity(0.7),
-                fontSize: 13,
-              ),
-            ),
-          ],
+        child: Text(
+          text,
+          style: TextStyle(
+            color: colorScheme.onSurface,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
     );
   }
 
   Widget _buildResultTile(Map<String, dynamic> item, int index) {
-    final typeColor = _getTypeColor(item['type']);
+    final colorScheme = Theme.of(context).colorScheme;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: _surfaceColor,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        leading: Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            color: typeColor.withOpacity(0.15),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(
-            item['icon'] ?? Icons.article_rounded,
-            color: typeColor,
-            size: 20,
-          ),
+    return InkWell(
+      onTap: () => _navigate(item),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item['title'] ?? '',
+                    style: TextStyle(
+                      color: colorScheme.onSurface,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    item['type'] ?? '',
+                    style: TextStyle(
+                      color: colorScheme.onSurfaceVariant,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.arrow_forward_ios_rounded,
+              size: 13,
+              color: colorScheme.onSurfaceVariant.withValues(alpha: 0.35),
+            ),
+          ],
         ),
-        title: Text(
-          item['title'] ?? '',
-          style: TextStyle(
-            color: _textColor,
-            fontWeight: FontWeight.w500,
-            fontSize: 14,
-          ),
-        ),
-        subtitle: Text(
-          item['type'] ?? '',
-          style: TextStyle(
-            color: _textColor.withOpacity(0.4),
-            fontSize: 12,
-            fontWeight: FontWeight.w400,
-          ),
-        ),
-        trailing: Icon(
-          Icons.arrow_forward_ios_rounded,
-          size: 14,
-          color: _textColor.withOpacity(0.2),
-        ),
-        onTap: () => _navigate(item),
       ),
     )
-        .animate(delay: Duration(milliseconds: index * 40))
-        .fadeIn(duration: 250.ms)
-        .slideX(begin: 0.05);
-  }
-
-  Color _getTypeColor(String? type) {
-    final isDark = _settings.isDarkMode;
-    if (isDark) {
-      switch (type) {
-        case 'Surah':
-        case 'Menu':
-          return const Color(0xFFB2C8BA);
-        case 'Doa':
-          return const Color(0xFFD2E0FB);
-        case 'Sholat':
-          return const Color(0xFFFFE5E5);
-        case 'PR 13':
-          return const Color(0xFFCDE8E5);
-        case 'Asmaul Husna':
-          return const Color(0xFFEADFB4);
-        default:
-          return _sageColor;
-      }
-    }
-
-    switch (type) {
-      case 'Surah':
-      case 'Menu':
-        return const Color(0xFF1B6B46);
-      case 'Doa':
-        return const Color(0xFF1D4ED8);
-      case 'Sholat':
-        return const Color(0xFFBE123C);
-      case 'PR 13':
-        return const Color(0xFF0F766E);
-      case 'Asmaul Husna':
-        return const Color(0xFFB45309);
-      default:
-        return _sageColor;
-    }
+        .animate(delay: Duration(milliseconds: index * 30))
+        .fadeIn(duration: 250.ms);
   }
 }

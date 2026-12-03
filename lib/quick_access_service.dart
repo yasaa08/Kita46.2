@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_islamic_icons/flutter_islamic_icons.dart';
 import 'app_settings.dart';
 
 /// Represents a single Quick Access item pinned by the user.
@@ -37,15 +38,17 @@ class QuickAccessItem {
   IconData get icon {
     switch (type) {
       case 'surah':
-        return Icons.auto_stories;
+        return FlutterIslamicIcons.quran2;
       case 'doa':
-        return Icons.self_improvement_rounded;
+        return FlutterIslamicIcons.prayingPerson;
       case 'sholat':
-        return Icons.mosque;
+        return FlutterIslamicIcons.sajadah;
       case 'asmaul_husna':
-        return Icons.tag_rounded;
+        return FlutterIslamicIcons.allah99;
       case 'pr13':
-        return Icons.spa_rounded;
+        return FlutterIslamicIcons.tasbih2;
+      case 'murottal':
+        return Icons.headphones_rounded;
       default:
         return Icons.star_rounded;
     }
@@ -64,6 +67,8 @@ class QuickAccessItem {
           return const Color(0xFFFFE5E5);
         case 'asmaul_husna':
           return const Color(0xFFEADFB4);
+        case 'murottal':
+          return const Color(0xFF1CA7A6);
         default:
           return const Color(0xFFB2C8BA);
       }
@@ -78,6 +83,8 @@ class QuickAccessItem {
         return const Color(0xFFBE123C);
       case 'asmaul_husna':
         return const Color(0xFFB45309);
+      case 'murottal':
+        return const Color(0xFF1CA7A6);
       default:
         return const Color(0xFF1B6B46);
     }
@@ -138,4 +145,15 @@ class QuickAccessService extends ChangeNotifier {
 
   /// Check if an item is already in Quick Access.
   bool hasItem(String id) => _items.any((e) => e.id == id);
+
+  /// Toggle an item in Quick Access (add if absent, remove if present).
+  Future<bool> toggleItem(QuickAccessItem item) async {
+    if (hasItem(item.id)) {
+      await removeItem(item.id);
+      return false;
+    } else {
+      await addItem(item);
+      return true;
+    }
+  }
 }

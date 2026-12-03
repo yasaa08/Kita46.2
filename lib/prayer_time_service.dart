@@ -177,7 +177,57 @@ class PrayerTimeService extends ChangeNotifier {
         debugPrint('Native location check skipped/failed: $e');
       }
 
-      // 2. Fallback to IP Geolocation (useful in emulator / wifi without GPS lock)
+      // 2. Fallback to HTTPS IP Geolocation (reliable on mobile & emulator)
+      try {
+        final uri = Uri.parse('https://ipwho.is/');
+        final response = await http.get(uri).timeout(const Duration(seconds: 4));
+        if (response.statusCode == 200) {
+          final data = json.decode(response.body);
+          if (data['success'] == true) {
+            final lat = (data['latitude'] as num?)?.toDouble();
+            final lng = (data['longitude'] as num?)?.toDouble();
+            String rawCity = (data['city'] as String?)?.trim() ?? '';
+            String prov = (data['region'] as String?)?.trim() ?? 'Indonesia';
+            String timezone = (data['timezone']?['id'] as String?) ?? '';
+
+            if (lat != null && lng != null) {
+              String cleanName = rawCity.replaceAll(RegExp(r'^(Kabupaten|Kota|Kab\.)\s*', caseSensitive: false), '').trim();
+              if (cleanName.isEmpty) {
+                cleanName = _findClosestSupportedCity(lat, lng).name;
+              }
+              final gmt = _calculateGmtOffset(lng, timezone);
+
+              final detected = CityPrayerData(
+                name: cleanName,
+                province: prov,
+                lat: lat,
+                lng: lng,
+                gmtOffset: gmt,
+                isAutoDetected: true,
+              );
+
+              _selectedCity = detected;
+              _isAutoLocation = true;
+
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setBool('is_auto_prayer_location', true);
+              await prefs.setString('auto_prayer_city_name', cleanName);
+              await prefs.setString('auto_prayer_province', prov);
+              await prefs.setDouble('auto_prayer_lat', lat);
+              await prefs.setDouble('auto_prayer_lng', lng);
+              await prefs.setInt('auto_prayer_gmt', gmt);
+
+              _isDetectingLocation = false;
+              notifyListeners();
+              return true;
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('HTTPS IP location fallback failed: $e');
+      }
+
+      // 3. Fallback to HTTP IP Geolocation
       try {
         final uri = Uri.parse('http://ip-api.com/json/?fields=status,city,regionName,lat,lon,timezone');
         final response = await http.get(uri).timeout(const Duration(seconds: 4));

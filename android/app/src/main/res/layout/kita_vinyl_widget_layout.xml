@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/transparent">
+
+    <!-- 1. Center Vinyl Disc Frame -->
+    <RelativeLayout
+        android:id="@+id/widget_vinyl_center_area"
+        android:layout_width="145dp"
+        android:layout_height="145dp"
+        android:layout_centerInParent="true"
+        android:background="@drawable/widget_vinyl_outer_disc">
+
+        <!-- Center Hub Circular Syeikh Photo (Dynamic Qari Avatar) -->
+        <ImageView
+            android:id="@+id/widget_vinyl_center_avatar"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:layout_centerInParent="true"
+            android:scaleType="fitCenter"
+            android:src="@drawable/qari_alafasy"
+            android:contentDescription="Foto Syeikh Qari" />
+    </RelativeLayout>
+
+    <!-- 2. Bottom-Left Floating Squircle (Play / Pause Murottal Tanpa Buka UI) -->
+    <RelativeLayout
+        android:id="@+id/widget_vinyl_play_btn"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_alignBottom="@id/widget_vinyl_center_area"
+        android:layout_alignStart="@id/widget_vinyl_center_area"
+        android:layout_marginBottom="-6dp"
+        android:layout_marginStart="-6dp"
+        android:background="@drawable/widget_vinyl_play_squircle_bg">
+
+        <ImageView
+            android:id="@+id/widget_vinyl_play_icon"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_centerInParent="true"
+            android:src="@drawable/ic_widget_play"
+            android:contentDescription="Putar / Jeda Murottal" />
+    </RelativeLayout>
+
+</RelativeLayout>

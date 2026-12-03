@@ -24,37 +24,32 @@ class PrivacyPolicyPage extends StatelessWidget {
     _PrivacySection(
       number: "1",
       title: "Pendahuluan",
-      body: "Kita46.2 menghormati privasi Anda dan berkomitmen untuk melindunginya. Kebijakan Privasi ini menjelaskan bagaimana kami mengumpulkan, menggunakan, dan menjaga informasi Anda saat menggunakan aplikasi mobile kami.",
+      body: "Saka menghormati privasi Anda. Kebijakan ini menjelaskan secara ringkas bagaimana izin perangkat dan data ibadah Anda dikelola saat menggunakan aplikasi Saka.",
     ),
     _PrivacySection(
       number: "2",
-      title: "Informasi yang Kami Kumpulkan",
-      body: "Kami tidak mengumpulkan data pribadi (seperti nama, email, nomor telepon) ke server eksternal kami. Data yang Anda masukkan (seperti nama profil, riwayat ibadah, dan pengaturan) disimpan secara lokal di perangkat Anda (LocalStorage).",
+      title: "Izin Lokasi",
+      body: "Izin lokasi bersifat opsional dan digunakan semata-mata untuk menghitung jadwal sholat dan arah kiblat sesuai kota atau koordinat Anda. Saka tidak melakukan pelacakan lokasi di latar belakang untuk iklan dan tidak membagikan lokasi Anda ke pihak ketiga. Anda juga tetap dapat memilih kota secara manual di Beranda.",
     ),
     _PrivacySection(
       number: "3",
-      title: "Akses & Privasi Lokasi (Jadwal Sholat)",
-      body: "Aplikasi Kita46.2 meminta akses izin lokasi perangkat (GPS / Jaringan) secara opsional hanya untuk mendeteksi posisi geografis Anda guna menghitung jadwal sholat dan arah kiblat yang akurat secara langsung di perangkat Anda. Data koordinat maupun nama kota Anda tidak pernah diunggah, disimpan di server eksternal, ataupun dibagikan kepada pihak ketiga mana pun. Anda tetap dapat memilih kota secara manual tanpa harus mengaktifkan izin lokasi.",
+      title: "Penyimpanan Data & Sinkronisasi Akun",
+      body: "Saka dapat langsung digunakan tanpa login (Mode Tamu) dengan data tersimpan di perangkat Anda. Jika Anda masuk ke akun, progres Dzikir PR 13, penanda terakhir baca Al-Qur'an, akses cepat, dan Catatan Kajian disimpan secara terisolasi pada akun pribadi Anda di Firebase Firestore (users/{uid}) agar tetap sinkron antar-perangkat.",
     ),
     _PrivacySection(
       number: "4",
-      title: "Penyimpanan Data",
-      body: "Semua data preferensi pengguna, catatan ibadah harian, riwayat zakat, dan penanda Al-Qur'an disimpan di memori internal perangkat Anda. Jika Anda menghapus aplikasi atau membersihkan data (Clear Data), informasi tersebut akan hilang dan tidak dapat dipulihkan oleh kami karena kami tidak memiliki salinan di server cloud.",
+      title: "Izin Notifikasi & Alarm",
+      body: "Izin notifikasi dan alarm tepat waktu hanya digunakan untuk menjadwalkan serta mengirim pengingat waktu sholat sesuai lokasi yang Anda pilih di Beranda. Saka tidak mengirimkan notifikasi promosi.",
     ),
     _PrivacySection(
       number: "5",
-      title: "Keamanan",
-      body: "Kami berupaya menjaga keamanan aplikasi. Namun, harap diingat bahwa tidak ada metode transmisi melalui internet atau metode penyimpanan elektronik yang 100% aman. Kami menyarankan Anda untuk menjaga keamanan perangkat Anda.",
+      title: "Keamanan & Pembaruan",
+      body: "Kami menjaga keamanan data dan tidak menjual informasi pengguna kepada pihak mana pun. Kebijakan ini dapat diperbarui sewaktu-waktu mengikuti perkembangan fitur Saka.",
     ),
     _PrivacySection(
       number: "6",
-      title: "Perubahan Kebijakan",
-      body: "Kami dapat memperbarui Kebijakan Privasi ini dari waktu ke waktu. Perubahan akan diberitahukan melalui pembaruan aplikasi. Kami menyarankan Anda untuk meninjau halaman ini secara berkala.",
-    ),
-    _PrivacySection(
-      number: "7",
       title: "Hubungi Kami",
-      body: "Jika Anda memiliki pertanyaan atau saran mengenai Kebijakan Privasi kami, jangan ragu untuk menghubungi kami melalui email di: kennanelyasa@gmail.com",
+      body: "Jika Anda memiliki pertanyaan atau masukan mengenai privasi di Saka, hubungi kami melalui email di: kennanelyasa@gmail.com",
       hasEmail: true,
     ),
   ];

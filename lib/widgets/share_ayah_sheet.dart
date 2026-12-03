@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import '../services/haptic_service.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../app_settings.dart';
@@ -250,7 +251,7 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
           'QS. ${widget.surahName} [${widget.surahNumber}:${widget.verseNumber}]\n\n'
           '${widget.arabText}\n\n'
           '"${widget.translationText}"\n\n'
-          'Dibagikan dari Kita 46.2';
+          'Dibagikan dari Saka';
 
       await Share.shareXFiles(
         [XFile(file.path, mimeType: 'image/png')],
@@ -273,16 +274,17 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
         'QS. ${widget.surahName} [${widget.surahNumber}:${widget.verseNumber}]\n\n'
         '${widget.arabText}\n\n'
         '"${widget.translationText}"\n\n'
-        'Dibagikan dari Kita 46.2';
+        'Dibagikan dari Saka';
 
     Clipboard.setData(ClipboardData(text: text));
-    if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
+    if (AppSettings().hapticEnabled) AppHaptics.light();
     showTopNotification(context, "Teks ayat berhasil disalin!");
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = AppSettings();
+    final colorScheme = Theme.of(context).colorScheme;
     final bottomPadding = MediaQuery.of(context).viewInsets.bottom;
     final activeTheme = _activeTheme;
 
@@ -318,16 +320,6 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             child: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: settings.sageColor.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(Icons.palette_rounded,
-                      color: settings.sageColor, size: 20),
-                ),
-                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -373,8 +365,7 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
                   const SizedBox(height: 20),
 
                   // ── BACKGROUND PICKER (STRAVA STYLE) ──────────────────
-                  _buildSectionTitle(
-                      "PILIH BACKGROUND", Icons.format_paint_rounded),
+                  _buildSectionTitle("PILIH BACKGROUND"),
                   const SizedBox(height: 10),
                   SizedBox(
                     height: 58,
@@ -392,38 +383,31 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
                   const SizedBox(height: 20),
 
                   // ── CUSTOMIZATION CONTROLS ────────────────────────────
-                  _buildSectionTitle(
-                      "KUSTOMISASI TAMPILAN", Icons.tune_rounded),
+                  _buildSectionTitle("KUSTOMISASI TAMPILAN"),
                   const SizedBox(height: 10),
 
-                  // Toggle Terjemahan & Rata Tengah
-                  Container(
-                    decoration: BoxDecoration(
-                      color: settings.surfaceColor,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: settings.textColor.withValues(alpha: 0.06),
-                      ),
-                    ),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Column(
-                      children: [
-                        _buildSwitchRow(
-                          title: "Tampilkan Terjemahan",
-                          value: _showTranslation,
-                          onChanged: (val) =>
-                              setState(() => _showTranslation = val),
-                        ),
-                        const Divider(height: 1),
-                        _buildSwitchRow(
-                          title: "Rata Tengah Teks",
-                          value: _isCenterAligned,
-                          onChanged: (val) =>
-                              setState(() => _isCenterAligned = val),
-                        ),
-                      ],
-                    ),
+                  // Toggle Terjemahan & Rata Tengah (Borderless rows dengan thin Divider)
+                  _buildSwitchRow(
+                    title: "Tampilkan Terjemahan",
+                    value: _showTranslation,
+                    onChanged: (val) =>
+                        setState(() => _showTranslation = val),
+                  ),
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.25),
+                  ),
+                  _buildSwitchRow(
+                    title: "Rata Tengah Teks",
+                    value: _isCenterAligned,
+                    onChanged: (val) =>
+                        setState(() => _isCenterAligned = val),
+                  ),
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.25),
                   ),
                   const SizedBox(height: 16),
 
@@ -445,32 +429,36 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
                         final isSelected = _selectedFontFamily == f.key;
                         return Padding(
                           padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(f.name),
-                            selected: isSelected,
-                            selectedColor:
-                                settings.sageColor.withValues(alpha: 0.25),
-                            backgroundColor: settings.surfaceColor,
-                            labelStyle: TextStyle(
-                              color: isSelected
-                                  ? settings.sageColor
-                                  : settings.textColor.withValues(alpha: 0.7),
-                              fontWeight: isSelected
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              fontSize: 12,
-                            ),
-                            side: BorderSide(
-                              color: isSelected
-                                  ? settings.sageColor
-                                  : settings.textColor.withValues(alpha: 0.1),
-                            ),
-                            onSelected: (_) {
+                          child: InkWell(
+                            onTap: () {
                               if (settings.hapticEnabled) {
-                                HapticFeedback.selectionClick();
+                                AppHaptics.selection();
                               }
                               setState(() => _selectedFontFamily = f.key);
                             },
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? colorScheme.primary
+                                    : colorScheme.surfaceContainer,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                f.name,
+                                style: TextStyle(
+                                  color: isSelected
+                                      ? colorScheme.onPrimary
+                                      : colorScheme.onSurface,
+                                  fontWeight: isSelected
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
                           ),
                         );
                       }).toList(),
@@ -548,7 +536,7 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
                         ),
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(999),
                         ),
                       ),
                     ),
@@ -579,11 +567,12 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
                         ),
                       ),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: settings.sageColor,
+                        backgroundColor: colorScheme.primary,
+                        foregroundColor: colorScheme.onPrimary,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(999),
                         ),
                       ),
                     ),
@@ -597,22 +586,16 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
     );
   }
 
-  Widget _buildSectionTitle(String title, IconData icon) {
+  Widget _buildSectionTitle(String title) {
     final settings = AppSettings();
-    return Row(
-      children: [
-        Icon(icon, size: 14, color: settings.sageColor),
-        const SizedBox(width: 6),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1.0,
-            color: settings.textColor.withValues(alpha: 0.6),
-          ),
-        ),
-      ],
+    return Text(
+      title,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.bold,
+        letterSpacing: 1.0,
+        color: settings.textColor.withValues(alpha: 0.6),
+      ),
     );
   }
 
@@ -639,7 +622,7 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
             value: value,
             activeThumbColor: settings.sageColor,
             onChanged: (val) {
-              if (settings.hapticEnabled) HapticFeedback.selectionClick();
+              if (settings.hapticEnabled) AppHaptics.selection();
               onChanged(val);
             },
           ),
@@ -652,7 +635,7 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
     final settings = AppSettings();
     return InkWell(
       onTap: () {
-        if (settings.hapticEnabled) HapticFeedback.selectionClick();
+        if (settings.hapticEnabled) AppHaptics.selection();
         setState(() => _selectedThemeId = theme.id);
       },
       borderRadius: BorderRadius.circular(16),
@@ -828,7 +811,7 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
             ),
           ],
 
-          // ── WATERMARK (KITA 46.2 AT BOTTOM) ──────────────────────────
+          // ── WATERMARK (SAKA AT BOTTOM) ───────────────────────────────
           const SizedBox(height: 26),
           Container(
             padding: const EdgeInsets.only(top: 14),
@@ -868,7 +851,7 @@ class _ShareAyahSheetState extends State<ShareAyahSheet> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      "KITA 46.2",
+                      "SAKA",
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w900,

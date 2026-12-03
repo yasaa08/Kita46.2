@@ -105,7 +105,7 @@ class StreakService {
     } else if (diff == 3) {
       return '3 hari menghilang... Qur\'an kangen nih';
     } else if (diff >= 4 && diff <= 9) {
-      return '$diff hari tanpa kabar... Masih ingat Kita 46.2?';
+      return '$diff hari tanpa kabar... Masih ingat Saka?';
     } else if (diff >= 10 && diff <= 14) {
       return '10 hari tanpa kabar... Yuk mulai lagi dari 1 ayat';
     } else {

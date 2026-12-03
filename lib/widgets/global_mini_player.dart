@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/haptic_service.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../app_settings.dart';
 import '../main.dart';
@@ -15,13 +16,11 @@ class GlobalMiniPlayer extends StatefulWidget {
 }
 
 class _GlobalMiniPlayerState extends State<GlobalMiniPlayer> {
-  double _dragOffsetY = 0.0;
-
   void _openFullPlayer(BuildContext context) {
     final audioService = MurottalAudioService();
     if (audioService.isFullPlayerOpen) return; // Prevent double-open
 
-    if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
+    if (AppSettings().hapticEnabled) AppHaptics.light();
 
     // Hide mini player immediately before navigation starts
     audioService.setFullPlayerOpen(true);
@@ -60,8 +59,6 @@ class _GlobalMiniPlayerState extends State<GlobalMiniPlayer> {
         final sageColor = settings.sageColor;
         final textColor = settings.textColor;
         final surfaceColor = settings.surfaceColor;
-        final bgColor = settings.bgColor;
-        final containerBorder = settings.containerBorderColor;
 
         final isAudioActive = audioService.currentSurahNumber > 0;
         final isFullPlayerOpen = audioService.isFullPlayerOpen;
@@ -77,217 +74,199 @@ class _GlobalMiniPlayerState extends State<GlobalMiniPlayer> {
         final currentAyah = audioService.currentAyahNumber;
         final totalAyahs = audioService.totalAyahs;
 
-        // Calculate progress
-        double progress = 0.0;
-        if (audioService.duration.inMilliseconds > 0) {
-          progress = (audioService.position.inMilliseconds / audioService.duration.inMilliseconds).clamp(0.0, 1.0);
-        } else if (totalAyahs > 0) {
-          progress = (currentAyah / totalAyahs).clamp(0.0, 1.0);
-        }
-
-        return Positioned(
-          left: 16,
-          right: 16,
-          bottom: MediaQuery.of(context).padding.bottom + 14,
-          child: Transform.translate(
-            offset: Offset(0, _dragOffsetY),
-            child: GestureDetector(
-              onTap: () => _openFullPlayer(context),
-              onVerticalDragUpdate: (details) {
-                if (details.primaryDelta != null && details.primaryDelta! > 0) {
-                  setState(() {
-                    _dragOffsetY = (_dragOffsetY + details.primaryDelta!).clamp(0.0, 120.0);
-                  });
-                }
-              },
-              onVerticalDragEnd: (details) {
-                if (_dragOffsetY > 40 || (details.primaryVelocity != null && details.primaryVelocity! > 200)) {
-                  if (AppSettings().hapticEnabled) HapticFeedback.mediumImpact();
-                  audioService.stop();
-                }
-                setState(() {
-                  _dragOffsetY = 0.0;
-                });
-              },
-              child: Material(
-                color: Colors.transparent,
-                child: Container(
-                  height: 68,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(34),
-                    gradient: LinearGradient(
-                      colors: isDark
-                          ? [
-                              surfaceColor,
-                              bgColor,
-                            ]
-                          : [
-                              Colors.white,
-                              surfaceColor,
-                            ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: GestureDetector(
+            onTap: () => _openFullPlayer(context),
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                height: 68,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  color: surfaceColor,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.06),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
                     ),
-                    border: Border.all(
-                      color: isDark
-                          ? sageColor.withOpacity(0.4)
-                          : containerBorder,
-                      width: 1.2,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(isDark ? 0.6 : 0.08),
-                        blurRadius: 22,
-                        offset: const Offset(0, 8),
-                      ),
-                      BoxShadow(
-                        color: sageColor.withOpacity(isDark ? 0.15 : 0.1),
-                        blurRadius: 14,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(34),
-                    child: Stack(
-                      children: [
-                        // Content Row
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 7, 12, 9),
-                          child: Row(
-                            children: [
-                              // Left: Circular Artwork with Animated Equalizer Overlay
-                              Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  MurottalCoverWidget(
-                                    surahNumber: audioService.currentSurahNumber,
-                                    size: 52,
-                                    borderRadius: 26,
-                                    border: Border.all(
-                                      color: sageColor.withOpacity(0.5),
-                                      width: 1.5,
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Stack(
+                    children: [
+                      // Content Row
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
+                        child: Row(
+                          children: [
+                            // Left: Rounded Artwork (Kotak Tumpul) with Equalizer Overlay
+                            Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                MurottalCoverWidget(
+                                  surahNumber: audioService.currentSurahNumber,
+                                  size: 48,
+                                  borderRadius: 12,
+                                ),
+                                if (isPlaying)
+                                  Container(
+                                    width: 48,
+                                    height: 48,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(12),
+                                      color: Colors.black.withValues(alpha: 0.35),
+                                    ),
+                                    child: Center(
+                                      child: _BouncingEqualizer(color: sageColor),
                                     ),
                                   ),
-                                  if (isPlaying)
-                                    Container(
-                                      width: 52,
-                                      height: 52,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: Colors.black.withOpacity(0.35),
-                                      ),
-                                      child: Center(
-                                        child: _BouncingEqualizer(color: sageColor),
-                                      ),
+                              ],
+                            ),
+                            const SizedBox(width: 12),
+
+                            // Middle: Surah Name + Qari / Ayat Info
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    surahName.isNotEmpty ? surahName : 'Murottal Al-Qur\'an',
+                                    style: TextStyle(
+                                      color: isDark ? Colors.white : textColor,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.2,
                                     ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    totalAyahs > 0
+                                        ? '${qari.name} • Ayat $currentAyah/$totalAyahs'
+                                        : qari.name,
+                                    style: TextStyle(
+                                      color: isDark
+                                          ? sageColor.withValues(alpha: 0.95)
+                                          : sageColor,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ],
                               ),
-                              const SizedBox(width: 12),
+                            ),
 
-                              // Middle: Surah Name + Qari / Ayat Info
-                              Expanded(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      surahName.isNotEmpty ? surahName : 'Murottal Al-Qur\'an',
-                                      style: TextStyle(
-                                        color: isDark ? Colors.white : textColor,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: -0.2,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      totalAyahs > 0
-                                          ? '${qari.name} • Ayat $currentAyah/$totalAyahs'
-                                          : qari.name,
-                                      style: TextStyle(
-                                        color: isDark
-                                            ? sageColor.withOpacity(0.95)
-                                            : sageColor,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                            // Right: Play/Pause Button
+                            GestureDetector(
+                              onTap: () {
+                                if (AppSettings().hapticEnabled) AppHaptics.light();
+                                audioService.togglePlayPause();
+                              },
+                              child: Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: sageColor,
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: sageColor.withValues(alpha: 0.3),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
                                     ),
                                   ],
                                 ),
-                              ),
-
-                              // Right: Play/Pause Button
-                              GestureDetector(
-                                onTap: () {
-                                  if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
-                                  audioService.togglePlayPause();
-                                },
-                                child: Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    color: isDark ? Colors.white : sageColor,
-                                    shape: BoxShape.circle,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: isDark
-                                            ? Colors.black.withOpacity(0.25)
-                                            : sageColor.withOpacity(0.35),
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Center(
-                                    child: isBuffering
-                                        ? SizedBox(
-                                            width: 20,
-                                            height: 20,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2.2,
-                                              valueColor: AlwaysStoppedAnimation<Color>(
-                                                isDark ? const Color(0xFF1A1C19) : Colors.white,
-                                              ),
-                                            ),
-                                          )
-                                        : Icon(
-                                            isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                            color: isDark ? const Color(0xFF1A1C19) : Colors.white,
-                                            size: 28,
+                                child: Center(
+                                  child: isBuffering
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.2,
+                                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                                           ),
+                                        )
+                                      : Icon(
+                                          isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                          color: Colors.white,
+                                          size: 24,
+                                        ),
+                                ),
+                              ),
+                            ),
+
+                            // Stop / Close Button
+                            const SizedBox(width: 8),
+                            GestureDetector(
+                              onTap: () {
+                                if (AppSettings().hapticEnabled) AppHaptics.light();
+                                audioService.stop();
+                              },
+                              child: Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.10)
+                                      : Colors.black.withValues(alpha: 0.06),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Center(
+                                  child: Icon(
+                                    Icons.close_rounded,
+                                    size: 15,
+                                    color: isDark ? Colors.white70 : textColor.withValues(alpha: 0.6),
                                   ),
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
+                      ),
 
-                        // Bottom: Straight Linear Progress Line
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: ClipRRect(
-                            borderRadius: const BorderRadius.vertical(
-                              bottom: Radius.circular(34),
-                            ),
-                            child: LinearProgressIndicator(
-                              value: progress,
-                              backgroundColor: isDark
-                                  ? Colors.white.withOpacity(0.12)
-                                  : const Color(0xFFE8E7E0),
-                              valueColor: AlwaysStoppedAnimation<Color>(sageColor),
-                              minHeight: 2.5,
-                            ),
+                      // Bottom: Straight Linear Progress Line (Terisolasi via ValueListenableBuilder)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: ClipRRect(
+                          borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(16),
+                          ),
+                          child: ValueListenableBuilder<Duration>(
+                            valueListenable: audioService.positionNotifier,
+                            builder: (context, pos, _) {
+                              final dur = audioService.durationNotifier.value;
+                              double progress = 0.0;
+                              if (dur.inMilliseconds > 0) {
+                                progress = (pos.inMilliseconds /
+                                        dur.inMilliseconds)
+                                    .clamp(0.0, 1.0);
+                              } else if (totalAyahs > 0) {
+                                progress = (currentAyah / totalAyahs)
+                                    .clamp(0.0, 1.0);
+                              }
+                              return LinearProgressIndicator(
+                                value: progress,
+                                backgroundColor: isDark
+                                    ? Colors.white.withValues(alpha: 0.10)
+                                    : const Color(0xFFE8E7E0),
+                                valueColor:
+                                    AlwaysStoppedAnimation<Color>(sageColor),
+                                minHeight: 2.5,
+                              );
+                            },
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -296,7 +275,7 @@ class _GlobalMiniPlayerState extends State<GlobalMiniPlayer> {
         )
             .animate()
             .fadeIn(duration: 250.ms)
-            .slideY(begin: 0.4, end: 0, curve: Curves.easeOutCubic);
+            .slideY(begin: -0.1, end: 0, curve: Curves.easeOutCubic);
       },
     );
   }

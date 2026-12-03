@@ -1,9 +1,11 @@
-import 'package:flutter/material.dart';
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'services/haptic_service.dart';
 import 'detail_sholat_page.dart';
 import 'app_settings.dart';
 import 'main.dart';
+import 'theme/app_typography.dart';
 
 class SholatSunnahPage extends StatefulWidget {
   const SholatSunnahPage({super.key});
@@ -13,23 +15,37 @@ class SholatSunnahPage extends StatefulWidget {
 }
 
 class _SholatSunnahPageState extends State<SholatSunnahPage> {
-  List _listSholat = [];
+  List<Map<String, dynamic>> _listSholat = [];
   bool _isLoading = true;
   final AppSettings _settings = AppSettings();
 
-  Color get sageColor => _settings.sageColor;
-  Color get surfaceColor => _settings.surfaceColor;
-  Color get bgColor => _settings.bgColor;
-  Color get textColor => _settings.textColor;
+  /// Meratakan elemen JSON (termasuk jika ada nested List) dan hanya
+  /// mengambil item bertipe Map secara aman agar tidak crash saat membaca field.
+  List<Map<String, dynamic>> _parseSholatItems(dynamic raw) {
+    final result = <Map<String, dynamic>>[];
+    void collect(dynamic node) {
+      if (node is Map) {
+        result.add(Map<String, dynamic>.from(node));
+      } else if (node is List) {
+        for (final element in node) {
+          collect(element);
+        }
+      }
+    }
+
+    collect(raw);
+    return result;
+  }
 
   Future<void> readJson() async {
     try {
       final String response =
           await rootBundle.loadString('assets/Sholat sunnah/Sholatsunnah.json');
       final data = json.decode(response);
+      final parsed = _parseSholatItems(data);
       if (mounted) {
         setState(() {
-          _listSholat = data;
+          _listSholat = parsed;
           _isLoading = false;
         });
       }
@@ -56,83 +72,95 @@ class _SholatSunnahPageState extends State<SholatSunnahPage> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = _settings;
-    final bg = bgColor;
-    final surface = surfaceColor;
-    final text = textColor;
+    final colorScheme = Theme.of(context).colorScheme;
+    final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
 
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: scaffoldBg,
       appBar: AppBar(
-        title: Text('Sholat Sunnah',
-            style: TextStyle(fontWeight: FontWeight.w600, color: text)),
-        backgroundColor: bg,
-        foregroundColor: text,
+        title: Text(
+          'Sholat Sunnah',
+          style: AppTypography.title(
+            size: 18,
+            weight: FontWeight.w700,
+            letterSpacing: -0.3,
+            color: colorScheme.onSurface,
+          ),
+        ),
+        backgroundColor: scaffoldBg,
+        foregroundColor: colorScheme.onSurface,
         surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: true,
       ),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: sageColor))
-          : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          ? Center(
+              child: CircularProgressIndicator(
+                color: colorScheme.primary,
+              ),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(0, 6, 0, 28),
               itemCount: _listSholat.length,
+              separatorBuilder: (context, index) => Divider(
+                height: 1,
+                thickness: 0.6,
+                indent: 64,
+                endIndent: 20,
+                color: colorScheme.outlineVariant.withValues(alpha: 0.25),
+              ),
               itemBuilder: (context, index) {
-                final item = _listSholat[index];
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  decoration: BoxDecoration(
-                    color: surface,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    borderRadius: BorderRadius.circular(20),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () {
-                        if (settings.hapticEnabled) {
-                          HapticFeedback.lightImpact();
-                        }
-                        Navigator.push(
-                          context,
-                          buildSlideRoute(DetailSholatPage(
-                            sholatData: item,
-                            sholatList:
-                                _listSholat.cast<Map<String, dynamic>>(),
-                            currentIndex: index,
-                          )),
-                        );
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 16, horizontal: 20),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: sageColor.withOpacity(0.12),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Icon(Icons.mosque_rounded,
-                                  color: sageColor, size: 20),
+                final dynamic rawItem = _listSholat[index];
+                if (rawItem is! Map) return const SizedBox.shrink();
+                final item = Map<String, dynamic>.from(rawItem);
+                final title = (item['title'] ?? 'Sholat').toString();
+                final sholatNum = (item['id'] ?? (index + 1)).toString();
+
+                return InkWell(
+                  onTap: () {
+                    if (_settings.hapticEnabled) {
+                      AppHaptics.light();
+                    }
+                    Navigator.push(
+                      context,
+                      buildParallaxSlideRoute(DetailSholatPage(
+                        sholatData: item,
+                        sholatList: _listSholat,
+                        currentIndex: index,
+                      )),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 16),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: 32,
+                          child: Text(
+                            sholatNum,
+                            style: AppTypography.title(
+                              size: 14,
+                              weight: FontWeight.w600,
+                              color: colorScheme.primary,
                             ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Text(
-                                item['title'] ?? 'Sholat',
-                                style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w500,
-                                    color: text),
-                              ),
-                            ),
-                            Icon(Icons.arrow_forward_ios_rounded,
-                                size: 14, color: text.withOpacity(0.2)),
-                          ],
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: AppTypography.title(
+                              size: 16,
+                              weight: FontWeight.w600,
+                              letterSpacing: -0.2,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 );

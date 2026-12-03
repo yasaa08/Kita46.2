@@ -1,19 +1,29 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'services/haptic_service.dart';
+import 'services/pr13_progress_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'app_settings.dart';
 import 'main.dart';
-import 'widget_service.dart';
+import 'quick_access_service.dart';
+import 'utils/auth_guard.dart';
 import 'streak_service.dart';
+import 'theme/app_typography.dart';
 
 class Pr13DetailPage extends StatefulWidget {
   final Map<String, dynamic> doaData;
   final int? initialCount;
+  final List<Map<String, dynamic>> pr13List;
+  final int currentIndex;
 
-  const Pr13DetailPage({super.key, required this.doaData, this.initialCount});
+  const Pr13DetailPage({
+    super.key,
+    required this.doaData,
+    this.initialCount,
+    this.pr13List = const [],
+    this.currentIndex = 0,
+  });
 
   @override
   State<Pr13DetailPage> createState() => _Pr13DetailPageState();
@@ -21,620 +31,1036 @@ class Pr13DetailPage extends StatefulWidget {
 
 class _Pr13DetailPageState extends State<Pr13DetailPage>
     with TickerProviderStateMixin {
+  static const String _prefTasbihHeight = 'pr13_tasbih_height';
+  static const String _prefTasbihPosition = 'pr13_tasbih_position';
+  static const double _minTasbihHeight = 120.0;
+  static const double _maxTasbihHeight = 260.0;
+
+  late final List<Map<String, dynamic>> _items;
+  late int _currentIndex;
+  late final PageController _pageController;
+
+  // Cache lokal per halaman agar swipe antar-PR mulus tanpa berkedip
+  final Map<String, int> _cachedCounts = {};
+  final Map<String, bool> _cachedCompleted = {};
+
   int _counter = 0;
   bool _isCompleted = false;
-  bool _showCompletionAnim = false;
 
   String _pr9Session = 'pagi';
-  late int _maxCount;
+  late int _targetCount;
 
-  int get _prId => widget.doaData['id'] ?? 0;
+  // Preferensi ergonomi tasbih satu tangan
+  double _tasbihHeight = 168.0;
+  String _tasbihPosition = 'full'; // 'full' | 'left' | 'right'
+
+  Map<String, dynamic> get _currentDoa => _items[_currentIndex];
+  int get _prId => (_currentDoa['id'] as int?) ?? 0;
   bool get _isPr9 => _prId == 9;
-  bool get _isPr12 => _prId == 12;
-  bool get _isPr13 => _prId == 13;
-
-  late AnimationController _checkAnimCtrl;
-  late Animation<double> _checkAnim;
 
   late AnimationController _counterPulseCtrl;
+  late AnimationController _resetHoldCtrl;
   Timer? _saveTimer;
 
   final AppSettings _settings = AppSettings();
+  final QuickAccessService _quickAccess = QuickAccessService();
 
-  Color get sageColor => _settings.sageColor;
-  Color get surfaceColor => _settings.surfaceColor;
-  Color get bgColor => _settings.bgColor;
-  Color get textColor => _settings.textColor;
+  bool _guestNoticeShown = false;
+  bool _allowGuestPop = false;
+
+  bool get _isGuest => !AuthGuard.isLoggedIn;
+
+  bool get _hasUnsavedGuestProgress =>
+      _isGuest &&
+      !_allowGuestPop &&
+      (_counter > 0 || _cachedCounts.values.any((c) => c > 0));
+
+  void _showGuestSaveDialog({bool isExiting = false}) {
+    if (_settings.hapticEnabled) AppHaptics.light();
+    AuthGuard.showLoginPrompt(
+      context,
+      title: 'Progres Tidak Tersimpan',
+      message: isExiting
+          ? 'Di mode Tamu, progres dzikir PR 13 tidak tersimpan permanen. Masuk ke akun jika ingin menyimpan progresmu.'
+          : 'Kamu sedang dalam mode Tamu, sehingga progres dzikir PR 13 tidak tersimpan ke akun. Masuk sekarang jika ingin menyimpan progresmu.',
+      dismissLabel: isExiting ? 'Keluar Tanpa Simpan' : 'Lanjut Tanpa Simpan',
+      onDismiss: isExiting
+          ? () {
+              if (!mounted) return;
+              setState(() => _allowGuestPop = true);
+              Navigator.pop(context);
+            }
+          : null,
+    );
+  }
+
+  int _defaultTargetFor(Map<String, dynamic> doa) {
+    final id = (doa['id'] as int?) ?? 0;
+    if (id == 9) return 3;
+    if (id == 12) return 400;
+    return 100;
+  }
+
+  String _quickAccessIdFor(Map<String, dynamic> doa) {
+    if (doa['id'] != null) return 'pr13_${doa['id']}';
+    final title =
+        (doa['title'] ?? '').toString().toLowerCase().replaceAll(' ', '_');
+    return 'pr13_$title';
+  }
 
   @override
   void initState() {
     super.initState();
     _settings.addListener(_onSettingsChange);
-    _counter = widget.initialCount ?? 0;
-    _maxCount = _isPr9 ? 3 : (_isPr12 ? 400 : 100);
+    _quickAccess.addListener(_onSettingsChange);
 
-    _checkAnimCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-    );
-    _checkAnim = CurvedAnimation(parent: _checkAnimCtrl, curve: Curves.elasticOut);
+    _items = widget.pr13List.isNotEmpty ? widget.pr13List : [widget.doaData];
+    _currentIndex = widget.pr13List.isNotEmpty
+        ? widget.currentIndex.clamp(0, _items.length - 1)
+        : 0;
+    _pageController = PageController(initialPage: _currentIndex);
+
+    _counter = widget.initialCount ?? 0;
+    _targetCount = _defaultTargetFor(_currentDoa);
+    _isCompleted = _targetCount < 999999 && _counter >= _targetCount;
+
+    final initialTitle = (_currentDoa['title'] ?? '').toString();
+    _cachedCounts[initialTitle] = _counter;
+    _cachedCompleted[initialTitle] = _isCompleted;
 
     _counterPulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 150),
     );
+    _resetHoldCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1000),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed) {
+          if (_settings.hapticEnabled) {
+            AppHaptics.medium();
+          }
+          _resetCounter();
+          _resetHoldCtrl.value = 0.0;
+        }
+      });
 
+    _loadTasbihPrefs();
     WidgetsBinding.instance.addPostFrameCallback((_) => _initialize());
   }
 
   void _onSettingsChange() => setState(() {});
 
-  Future<void> _initialize() async {
-    if (_isPr9) _determineSession();
-    await _checkDailyReset();
-    if (_isPr9) await _checkPr9SessionReset();
-  }
-
-  String _todayStr() {
-    final now = DateTime.now();
-    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-  }
-
-  Future<void> _checkDailyReset() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null || user.isAnonymous) return;
-
-    final title = widget.doaData['title'] ?? '';
+  Future<void> _loadTasbihPrefs() async {
     try {
-      final doc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .collection('pr13_progress')
-          .doc(title)
-          .get();
-
-      if (doc.exists) {
-        final data = doc.data()!;
-        final lastResetDate = data['lastResetDate'] as String?;
-        final today = _todayStr();
-
-        if (lastResetDate != today) {
-          _counter = 0;
-          _isCompleted = false;
-          await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .collection('pr13_progress')
-              .doc(title)
-              .set({
-            'count': 0,
-            'lastResetDate': today,
-            'completedToday': false,
-            'lastUpdated': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
-        } else {
-          _isCompleted = data['completedToday'] == true;
-          _counter = (data['count'] as int?) ?? _counter;
-        }
+      final prefs = await SharedPreferences.getInstance();
+      final savedHeight = prefs.getDouble(_prefTasbihHeight);
+      final savedPosition = prefs.getString(_prefTasbihPosition);
+      if (mounted) {
+        setState(() {
+          if (savedHeight != null) {
+            _tasbihHeight =
+                savedHeight.clamp(_minTasbihHeight, _maxTasbihHeight);
+          }
+          if (savedPosition == 'full' ||
+              savedPosition == 'left' ||
+              savedPosition == 'right') {
+            _tasbihPosition = savedPosition!;
+          }
+        });
       }
-      if (mounted) setState(() {});
     } catch (_) {}
   }
 
-  void _determineSession() {
-    final hour = DateTime.now().hour;
-    if (hour >= 4 && hour < 11) {
-      _pr9Session = 'pagi';
-      _maxCount = 3;
-    } else if (hour >= 11 && hour < 19) {
-      _pr9Session = 'sore';
-      _maxCount = 3;
-    } else {
-      _pr9Session = 'malam';
-      _maxCount = 999999;
-    }
-  }
-
-  Future<void> _checkPr9SessionReset() async {
-    _determineSession();
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null || user.isAnonymous) {
-      if (mounted) setState(() {});
-      return;
-    }
-
-    final title = widget.doaData['title'] ?? '';
+  Future<void> _saveTasbihPrefs() async {
     try {
-      final doc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .collection('pr13_progress')
-          .doc(title)
-          .get();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_prefTasbihHeight, _tasbihHeight);
+      await prefs.setString(_prefTasbihPosition, _tasbihPosition);
+    } catch (_) {}
+  }
 
-      if (doc.exists) {
-        final data = doc.data()!;
-        final lastSession = data['sessionType'] as String?;
-        final lastSessionDate = data['sessionDate'] as String?;
-        final today = _todayStr();
+  Future<void> _initialize() async {
+    if (_isPr9) _determineSession();
+    final targetIndex = _currentIndex;
+    final id = _prId;
+    final title = (_currentDoa['title'] ?? '').toString();
 
-        if (lastSession != _pr9Session || lastSessionDate != today) {
-          _counter = 0;
-          _isCompleted = false;
-          await _savePr9Session();
-        } else {
-          _counter = (data['count'] as int?) ?? 0;
-        }
-      } else {
-        _counter = 0;
-        await _savePr9Session();
-      }
-      if (mounted) setState(() {});
-    } catch (_) {
-      _counter = 0;
-      if (mounted) setState(() {});
+    final counts = await Pr13ProgressService.checkAndApplyAutoReset();
+    final effectiveCount = counts[id] ?? 0;
+    final target = Pr13ProgressService.targetForId(id);
+    final reached = effectiveCount >= target;
+
+    _cachedCounts[title] = effectiveCount;
+    _cachedCompleted[title] = reached;
+    if (mounted && _currentIndex == targetIndex) {
+      setState(() {
+        _targetCount = target;
+        _counter = effectiveCount;
+        _isCompleted = reached;
+      });
     }
   }
 
-  Future<void> _savePr9Session() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null || user.isAnonymous) return;
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(user.uid)
-        .collection('pr13_progress')
-        .doc(widget.doaData['title'] ?? '')
-        .set({
-      'sessionType': _pr9Session,
-      'sessionDate': _todayStr(),
-      'count': _counter,
-      'completedToday': false,
-      'lastUpdated': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+  void _determineSession() {
+    _pr9Session = Pr13ProgressService.pr9SessionType();
+    _targetCount = 3;
   }
 
   void _debouncedSave() {
     _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 1500), () {
-      _autoSaveCounter();
+    final doaSnapshot = _currentDoa;
+    final countSnapshot = _counter;
+    final isPr9Snapshot = _isPr9;
+    final targetSnapshot = _targetCount;
+    _saveTimer = Timer(const Duration(milliseconds: 1200), () {
+      _autoSaveCounterFor(
+        doaSnapshot,
+        countSnapshot,
+        isPr9Snapshot,
+        targetSnapshot,
+      );
     });
   }
 
+  /// Target bersifat minimal (tanpa batas maksimal) — pengguna tetap bisa tap
+  /// melebihi target (misal 101x, 120x, dst.).
   void _incrementCounter() {
-    if (_isCompleted) return;
-    if (_counter >= _maxCount) return;
+    if (AppSettings().hapticEnabled) AppHaptics.medium();
+    final title = (_currentDoa['title'] ?? '').toString();
+    final bool wasCompleted = _isCompleted;
+    final int nextCount = _counter + 1;
+    final bool nowCompleted =
+        _targetCount < 999999 && nextCount >= _targetCount;
 
-    if (AppSettings().hapticEnabled) HapticFeedback.mediumImpact();
     setState(() {
-      _counter++;
+      _counter = nextCount;
+      _isCompleted = nowCompleted;
+      _cachedCounts[title] = nextCount;
+      _cachedCompleted[title] = nowCompleted;
     });
     _counterPulseCtrl.forward(from: 0.0);
 
-    _debouncedSave();
+    // Simpan lokal & perbarui ringkasan Beranda/Widget secara instan
+    if (_isGuest) {
+      Pr13ProgressService.saveCount(
+        id: _prId,
+        count: nextCount,
+        syncFirestore: false,
+      );
+      if (!_guestNoticeShown) {
+        _guestNoticeShown = true;
+        showTopNotification(
+          context,
+          'Mode Tamu: progres tidak tersimpan. Masuk untuk menyimpan.',
+          bgColor: Theme.of(context).colorScheme.primary,
+          icon: Icons.info_outline_rounded,
+        );
+      }
+    } else {
+      Pr13ProgressService.saveCount(
+        id: _prId,
+        count: nextCount,
+        syncFirestore: false,
+      );
+    }
 
-    if (_counter >= _maxCount && _maxCount < 999999) {
-      _onReachMax();
+    if (!wasCompleted && nowCompleted) {
+      _onReachTarget();
+    } else if (!_isGuest) {
+      _debouncedSave();
     }
   }
 
-  void _onReachMax() {
+  void _onReachTarget() {
     if (AppSettings().hapticEnabled) {
-      HapticFeedback.heavyImpact();
+      AppHaptics.heavy();
       Future.delayed(const Duration(milliseconds: 200), () {
-        HapticFeedback.heavyImpact();
+        AppHaptics.heavy();
       });
-    }
-    setState(() {
-      _isCompleted = true;
-      _showCompletionAnim = _isPr9;
-    });
-
-    if (_isPr9) {
-      _checkAnimCtrl.forward(from: 0.0);
     }
 
     _saveTimer?.cancel();
-    if (!_isPr9) {
-      _saveCompletion();
+    if (_isGuest) {
+      _showGuestSaveDialog();
+      return;
     }
+
+    _saveCompletion();
     StreakService().recordActivity('pr13');
 
     if (_isPr9) {
       showTopNotification(
         context,
-        'Selesai sesi $_pr9Session!',
-        bgColor: sageColor,
+        'Target sesi $_pr9Session terpenuhi!',
+        bgColor: Theme.of(context).colorScheme.primary,
       );
-
-      Future.delayed(const Duration(seconds: 2), () {
-        if (mounted) Navigator.pop(context, true);
-      });
     }
   }
 
   Future<void> _saveCompletion() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null || user.isAnonymous) return;
-
-    final title = widget.doaData['title'] ?? '';
-    final today = _todayStr();
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(user.uid)
-        .collection('pr13_progress')
-        .doc(title)
-        .set({
-      'count': _counter,
-      'completedToday': true,
-      'lastResetDate': today,
-      'lastUpdated': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-      'last_pr13_title': title,
-      'last_pr13_count': _counter,
-      'last_pr13_date': today,
-    }, SetOptions(merge: true));
-
-    WidgetService.updateWidget(
-      prTitle: title,
-      prCount: _counter.toString(),
-      prDate: today,
+    await Pr13ProgressService.saveCount(
+      id: _prId,
+      count: _counter,
+      syncFirestore: true,
     );
   }
 
   Future<void> _autoSaveCounter() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null || user.isAnonymous) return;
-    try {
-      final title = widget.doaData['title'] ?? '';
-      final today = _todayStr();
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .collection('pr13_progress')
-          .doc(title)
-          .set({
-        'count': _counter,
-        'lastUpdated': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+    await _autoSaveCounterFor(_currentDoa, _counter, _isPr9, _targetCount);
+  }
 
-      if (!_isPr9) {
-        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-          'last_pr13_title': title,
-          'last_pr13_count': _counter,
-          'last_pr13_date': today,
-        }, SetOptions(merge: true));
-
-        WidgetService.updateWidget(
-          prTitle: title,
-          prCount: _counter.toString(),
-          prDate: today,
-        );
-      }
-    } catch (_) {}
+  Future<void> _autoSaveCounterFor(
+    Map<String, dynamic> doa,
+    int count,
+    bool isPr9,
+    int targetCount,
+  ) async {
+    final id = (doa['id'] as int?) ??
+        Pr13ProgressService.parseIdFromTitle((doa['title'] ?? '').toString()) ??
+        0;
+    if (id <= 0) return;
+    await Pr13ProgressService.saveCount(
+      id: id,
+      count: count,
+      syncFirestore: true,
+    );
   }
 
   void _resetCounter() {
     if (_isPr9) {
       _determineSession();
     }
+    final title = (_currentDoa['title'] ?? '').toString();
     setState(() {
       _counter = 0;
       _isCompleted = false;
-      _showCompletionAnim = false;
+      _cachedCounts[title] = 0;
+      _cachedCompleted[title] = false;
     });
-    
+
     _saveTimer?.cancel();
-    
-    if (_isPr9) {
-      _savePr9Session();
-    } else {
-      _autoSaveCounter();
-    }
+    Pr13ProgressService.saveCount(
+      id: _prId,
+      count: 0,
+      syncFirestore: true,
+    );
     showTopNotification(context, 'Hitungan direset!');
+  }
+
+  void _onPageChanged(int newIndex) {
+    // Simpan progres PR sebelumnya sebelum pindah
+    _saveTimer?.cancel();
+    _autoSaveCounterFor(_currentDoa, _counter, _isPr9, _targetCount);
+
+    final nextDoa = _items[newIndex];
+    final nextTitle = (nextDoa['title'] ?? '').toString();
+    final nextTarget = _defaultTargetFor(nextDoa);
+    final cachedCount = _cachedCounts[nextTitle] ?? 0;
+
+    setState(() {
+      _currentIndex = newIndex;
+      _targetCount = nextTarget;
+      _counter = cachedCount;
+      _isCompleted = _cachedCompleted[nextTitle] ??
+          (nextTarget < 999999 && cachedCount >= nextTarget);
+    });
+
+    _initialize();
+  }
+
+  Future<void> _toggleQuickAccess(ColorScheme colorScheme) async {
+    if (!AuthGuard.requireLogin(context)) return;
+    final doa = _currentDoa;
+    final title = (doa['title'] ?? 'PR 13').toString();
+    final id = _quickAccessIdFor(doa);
+    final added = await _quickAccess.toggleItem(
+      QuickAccessItem(
+        id: id,
+        title: title,
+        type: 'pr13',
+        data: doa,
+      ),
+    );
+    if (_settings.hapticEnabled) AppHaptics.light();
+    if (!mounted) return;
+    showTopNotification(
+      context,
+      added
+          ? '$title disematkan di Akses Cepat'
+          : '$title dihapus dari Akses Cepat',
+      bgColor: colorScheme.primary,
+      icon: added ? Icons.star_rounded : Icons.star_border_rounded,
+    );
+  }
+
+  void _showTasbihSettingsSheet() {
+    if (_settings.hapticEnabled) AppHaptics.light();
+    final colorScheme = Theme.of(context).colorScheme;
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: colorScheme.surfaceContainerLow,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final cs = Theme.of(ctx).colorScheme;
+
+            Widget buildPill({
+              required String label,
+              required bool selected,
+              required VoidCallback onTap,
+            }) {
+              return Expanded(
+                child: Material(
+                  color: selected ? cs.primary : cs.surfaceContainer,
+                  borderRadius: BorderRadius.circular(999),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: onTap,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      child: Center(
+                        child: Text(
+                          label,
+                          style: AppTypography.label(
+                            size: 13,
+                            weight:
+                                selected ? FontWeight.w700 : FontWeight.w500,
+                            color: selected
+                                ? cs.onPrimary
+                                : cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            final isCompact = _tasbihHeight <= 150;
+            final isMedium = _tasbihHeight > 150 && _tasbihHeight < 215;
+            final isTall = _tasbihHeight >= 215;
+
+            return SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: cs.onSurfaceVariant.withValues(alpha: 0.28),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Atur Tasbih',
+                      style: AppTypography.title(
+                        size: 17,
+                        weight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Posisi',
+                      style: AppTypography.label(
+                        size: 12,
+                        weight: FontWeight.w600,
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.72),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        buildPill(
+                          label: 'Penuh',
+                          selected: _tasbihPosition == 'full',
+                          onTap: () {
+                            if (_settings.hapticEnabled) {
+                              AppHaptics.light();
+                            }
+                            setState(() => _tasbihPosition = 'full');
+                            setSheetState(() {});
+                            _saveTasbihPrefs();
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        buildPill(
+                          label: 'Kiri',
+                          selected: _tasbihPosition == 'left',
+                          onTap: () {
+                            if (_settings.hapticEnabled) {
+                              AppHaptics.light();
+                            }
+                            setState(() => _tasbihPosition = 'left');
+                            setSheetState(() {});
+                            _saveTasbihPrefs();
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        buildPill(
+                          label: 'Kanan',
+                          selected: _tasbihPosition == 'right',
+                          onTap: () {
+                            if (_settings.hapticEnabled) {
+                              AppHaptics.light();
+                            }
+                            setState(() => _tasbihPosition = 'right');
+                            setSheetState(() {});
+                            _saveTasbihPrefs();
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Tinggi',
+                      style: AppTypography.label(
+                        size: 12,
+                        weight: FontWeight.w600,
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.72),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        buildPill(
+                          label: 'Ringkas',
+                          selected: isCompact,
+                          onTap: () {
+                            if (_settings.hapticEnabled) {
+                              AppHaptics.light();
+                            }
+                            setState(() => _tasbihHeight = 130.0);
+                            setSheetState(() {});
+                            _saveTasbihPrefs();
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        buildPill(
+                          label: 'Sedang',
+                          selected: isMedium,
+                          onTap: () {
+                            if (_settings.hapticEnabled) {
+                              AppHaptics.light();
+                            }
+                            setState(() => _tasbihHeight = 180.0);
+                            setSheetState(() {});
+                            _saveTasbihPrefs();
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        buildPill(
+                          label: 'Tinggi',
+                          selected: isTall,
+                          onTap: () {
+                            if (_settings.hapticEnabled) {
+                              AppHaptics.light();
+                            }
+                            setState(() => _tasbihHeight = 240.0);
+                            setSheetState(() {});
+                            _saveTasbihPrefs();
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
   void dispose() {
     _settings.removeListener(_onSettingsChange);
+    _quickAccess.removeListener(_onSettingsChange);
     _saveTimer?.cancel();
     _autoSaveCounter();
+    _pageController.dispose();
     _counterPulseCtrl.dispose();
-    _checkAnimCtrl.dispose();
+    _resetHoldCtrl.dispose();
     super.dispose();
+  }
+
+  Widget _buildReadingContent(
+    BuildContext context,
+    int pageIndex,
+    ColorScheme colorScheme,
+    double bottomContentPadding,
+  ) {
+    final doa = _items[pageIndex];
+    final int prNumber = (doa['id'] as int?) ?? (pageIndex + 1);
+    final int pageTarget = _defaultTargetFor(doa);
+    final String arabic = (doa['arabic'] ?? '').toString();
+    final String latin = (doa['latin'] ?? '').toString();
+    final String translation = (doa['translation'] ?? '').toString();
+    final String notes = (doa['notes'] ?? '').toString().trim();
+
+    final double arabicSize = _settings.arabicFontSize.clamp(28.0, 32.0);
+    final String targetBadge = 'TARGET ${pageTarget}X';
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(24, 12, 24, bottomContentPadding),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Judul utama bersih & konsisten
+          Text(
+            'Pengamalan Rutin $prNumber',
+            textAlign: TextAlign.left,
+            style: AppTypography.headline(
+              size: 22,
+              weight: FontWeight.w800,
+              letterSpacing: -0.4,
+              height: 1.25,
+              color: colorScheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 6),
+
+          // Label target kecil aksen tema
+          Text(
+            targetBadge,
+            textAlign: TextAlign.left,
+            style: AppTypography.label(
+              size: 11,
+              weight: FontWeight.w700,
+              letterSpacing: 0.9,
+              color: colorScheme.primary,
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          if (arabic.isNotEmpty) ...[
+            Text(
+              arabic,
+              textAlign: TextAlign.right,
+              textDirection: TextDirection.rtl,
+              style: _settings.getArabicStyle(
+                fontSize: arabicSize,
+                color: colorScheme.onSurface,
+                height: 1.9,
+              ),
+            ),
+            const SizedBox(height: 24),
+          ],
+          if (latin.isNotEmpty) ...[
+            Text(
+              latin,
+              style: AppTypography.body(
+                size: 14,
+                weight: FontWeight.w500,
+                color: colorScheme.primary,
+                height: 1.6,
+              ).copyWith(fontStyle: FontStyle.italic),
+            ),
+            const SizedBox(height: 14),
+          ],
+          if (translation.isNotEmpty) ...[
+            Text(
+              translation,
+              style: AppTypography.body(
+                size: 15,
+                weight: FontWeight.w400,
+                color: colorScheme.onSurface.withValues(alpha: 0.88),
+                height: 1.6,
+              ),
+            ),
+          ],
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            Divider(
+              height: 1,
+              thickness: 0.6,
+              color: colorScheme.outlineVariant.withValues(alpha: 0.25),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              notes,
+              style: AppTypography.body(
+                size: 13,
+                weight: FontWeight.w400,
+                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.82),
+                height: 1.6,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _onResetHoldStart() {
+    if (_settings.hapticEnabled) AppHaptics.selection();
+    _resetHoldCtrl.forward();
+  }
+
+  void _onResetHoldCancel() {
+    if (_resetHoldCtrl.status != AnimationStatus.completed &&
+        (_resetHoldCtrl.isAnimating || _resetHoldCtrl.value > 0)) {
+      _resetHoldCtrl.reverse();
+    }
+  }
+
+  Widget _buildHoldToResetButton(ColorScheme colorScheme) {
+    return Tooltip(
+      message: 'Tahan untuk reset',
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (_) => _onResetHoldStart(),
+        onPointerUp: (_) => _onResetHoldCancel(),
+        onPointerCancel: (_) => _onResetHoldCancel(),
+        child: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          child: AnimatedBuilder(
+            animation: _resetHoldCtrl,
+            builder: (context, child) {
+              final v = _resetHoldCtrl.value;
+              return Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: CircularProgressIndicator(
+                      value: v,
+                      strokeWidth: 2.4,
+                      backgroundColor: v > 0
+                          ? colorScheme.onSurfaceVariant.withValues(alpha: 0.14)
+                          : Colors.transparent,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.refresh_rounded,
+                    size: 19,
+                    color: v > 0
+                        ? colorScheme.primary
+                        : colorScheme.onSurfaceVariant.withValues(alpha: 0.72),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTasbihPanel(
+    BuildContext context,
+    ColorScheme colorScheme,
+    double bottomSafeArea,
+  ) {
+    final bool isFull = _tasbihPosition == 'full';
+    final bool isRight = _tasbihPosition == 'right';
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final double panelWidth = isFull ? screenWidth : screenWidth * 0.68;
+
+    final bool hasFiniteTarget = _targetCount < 999999;
+    final bool reachedTarget = hasFiniteTarget && _counter >= _targetCount;
+    final double progress = !hasFiniteTarget
+        ? 0.0
+        : (_counter / _targetCount).clamp(0.0, 1.0);
+
+    final Color panelBg = reachedTarget
+        ? Color.alphaBlend(
+            colorScheme.primary.withValues(alpha: 0.14),
+            colorScheme.surfaceContainerHigh,
+          )
+        : colorScheme.surfaceContainerHigh;
+
+    final BorderRadius panelRadius = isFull
+        ? const BorderRadius.vertical(top: Radius.circular(28))
+        : BorderRadius.circular(32);
+
+    String caption;
+    if (_isPr9 && _pr9Session == 'malam') {
+      caption = 'Malam (tanpa batas) • Ketuk untuk menghitung';
+    } else if (reachedTarget) {
+      caption = 'Target terpenuhi • Ketuk untuk lanjut';
+    } else if (_isPr9) {
+      caption = 'Target $_targetCount ($_pr9Session) • Ketuk untuk menghitung';
+    } else {
+      caption = 'Target $_targetCount • Ketuk untuk menghitung';
+    }
+
+    final double countFontSize = _tasbihHeight < 150 ? 44.0 : 48.0;
+
+    final Widget panelContent = Container(
+      width: panelWidth,
+      height: _tasbihHeight + (isFull ? bottomSafeArea : 0),
+      decoration: BoxDecoration(
+        color: panelBg,
+        borderRadius: panelRadius,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black
+                .withValues(alpha: _settings.isDarkMode ? 0.30 : 0.10),
+            blurRadius: 20,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: panelRadius,
+        child: Column(
+          children: [
+            // Progress bar tipis di tepi atas panel
+            if (hasFiniteTarget)
+              LinearProgressIndicator(
+                value: progress,
+                minHeight: 3,
+                backgroundColor:
+                    colorScheme.outlineVariant.withValues(alpha: 0.2),
+                valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+              ),
+
+            // Drag handle pill untuk mengubah tinggi panel secara bebas
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragUpdate: (details) {
+                setState(() {
+                  _tasbihHeight = (_tasbihHeight - details.delta.dy)
+                      .clamp(_minTasbihHeight, _maxTasbihHeight);
+                });
+              },
+              onVerticalDragEnd: (_) {
+                if (_settings.hapticEnabled) AppHaptics.selection();
+                _saveTasbihPrefs();
+              },
+              child: SizedBox(
+                width: double.infinity,
+                height: 22,
+                child: Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color:
+                          colorScheme.onSurfaceVariant.withValues(alpha: 0.32),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            // Area Tap Tasbih (selalu aktif) + tombol Hold-to-Reset & Pengaturan di sudut atas panel
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: _incrementCounter,
+                        splashColor:
+                            colorScheme.primary.withValues(alpha: 0.14),
+                        highlightColor:
+                            colorScheme.primary.withValues(alpha: 0.06),
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            48,
+                            0,
+                            48,
+                            isFull ? bottomSafeArea + 8 : 10,
+                          ),
+                          child: Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ScaleTransition(
+                                  scale: Tween<double>(begin: 1.0, end: 1.08)
+                                      .animate(
+                                    CurvedAnimation(
+                                      parent: _counterPulseCtrl,
+                                      curve: Curves.easeOut,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '$_counter',
+                                    style: AppTypography.headline(
+                                      size: countFontSize,
+                                      weight: FontWeight.w800,
+                                      letterSpacing: -1.0,
+                                      height: 1.05,
+                                      color: reachedTarget
+                                          ? colorScheme.primary
+                                          : colorScheme.onSurface,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  caption,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: AppTypography.body(
+                                    size: 12,
+                                    weight: reachedTarget
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: reachedTarget
+                                        ? colorScheme.primary
+                                        : colorScheme.onSurfaceVariant
+                                            .withValues(alpha: 0.8),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Pojok kiri atas panel: Hold to Reset (~1 detik)
+                  Positioned(
+                    top: 0,
+                    left: 8,
+                    child: _buildHoldToResetButton(colorScheme),
+                  ),
+
+                  // Pojok kanan atas panel: Pengaturan Tasbih
+                  Positioned(
+                    top: 0,
+                    right: 8,
+                    child: IconButton(
+                      icon: Icon(
+                        Icons.tune_rounded,
+                        size: 19,
+                        color: colorScheme.onSurfaceVariant
+                            .withValues(alpha: 0.72),
+                      ),
+                      tooltip: 'Atur Tasbih',
+                      onPressed: _showTasbihSettingsSheet,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (isFull) {
+      return Positioned(
+        left: 0,
+        right: 0,
+        bottom: 0,
+        child: panelContent,
+      );
+    }
+
+    return Positioned(
+      left: isRight ? null : 16,
+      right: isRight ? 16 : null,
+      bottom: 16 + bottomSafeArea,
+      child: panelContent,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final settings = AppSettings();
-    final bg = bgColor;
-    final surface = surfaceColor;
-    final text = textColor;
+    final colorScheme = Theme.of(context).colorScheme;
+    final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
+    final double bottomSafeArea = MediaQuery.of(context).padding.bottom;
 
-    final String title = widget.doaData['title'] ?? '';
-    final String arabic = widget.doaData['arabic'] ?? '';
-    final String latin = widget.doaData['latin'] ?? '';
-    final String translation = widget.doaData['translation'] ?? '';
-    final String notes = widget.doaData['notes'] ?? '';
+    final bool hasMultiple = _items.length > 1;
+    final bool isPinned = _quickAccess.hasItem(_quickAccessIdFor(_currentDoa));
 
-    final onSageTextColor = settings.isDarkMode ? const Color(0xFF1A1C19) : Colors.white;
+    final double bottomContentPadding =
+        _tasbihHeight + bottomSafeArea + (_tasbihPosition == 'full' ? 36 : 52);
 
     return PopScope(
-      canPop: true,
+      canPop: !_hasUnsavedGuestProgress,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) {
           _saveTimer?.cancel();
           _autoSaveCounter();
+        } else if (_hasUnsavedGuestProgress) {
+          _showGuestSaveDialog(isExiting: true);
         }
       },
       child: Scaffold(
-        backgroundColor: bg,
+        backgroundColor: scaffoldBg,
         appBar: AppBar(
-          title: Text(title,
-              style: TextStyle(
-                  fontWeight: FontWeight.w500, fontSize: 18, color: text)),
-          backgroundColor: bg,
-          foregroundColor: text,
-          surfaceTintColor: Colors.transparent,
           centerTitle: true,
+          title: hasMultiple
+              ? Text(
+                  '${_currentIndex + 1} / ${_items.length}',
+                  style: AppTypography.label(
+                    size: 14,
+                    weight: FontWeight.w600,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                )
+              : null,
+          backgroundColor: scaffoldBg,
+          foregroundColor: colorScheme.onSurface,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
           actions: [
             IconButton(
-              icon: Icon(Icons.refresh_rounded, color: text.withOpacity(0.5)),
-              tooltip: 'Reset',
-              onPressed: () {
-                if (settings.hapticEnabled) HapticFeedback.lightImpact();
-                _resetCounter();
-              },
+              icon: Icon(
+                isPinned ? Icons.star_rounded : Icons.star_border_rounded,
+                size: 22,
+                color:
+                    isPinned ? colorScheme.primary : colorScheme.onSurfaceVariant,
+              ),
+              tooltip: isPinned
+                  ? 'Hapus dari Akses Cepat'
+                  : 'Sematkan ke Akses Cepat',
+              onPressed: () => _toggleQuickAccess(colorScheme),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
           ],
         ),
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (arabic.isNotEmpty)
-                    Text(
-                      arabic,
-                      textAlign: TextAlign.right,
-                      style: settings.getArabicStyle(
-                          fontSize: settings.arabicFontSize + 4,
-                          color: sageColor,
-                          height: 1.9),
-                    ).animate().fadeIn(duration: 400.ms),
-                  const SizedBox(height: 24),
-                  if (latin.isNotEmpty)
-                    Text(
-                      latin,
-                      style: TextStyle(
-                          fontSize: 16,
-                          color: text,
-                          fontWeight: FontWeight.w500),
-                    ).animate().fadeIn(delay: 100.ms, duration: 400.ms),
-                  const SizedBox(height: 12),
-                  if (translation.isNotEmpty)
-                    Text(
-                      translation,
-                      style: TextStyle(
-                          color: text.withOpacity(0.65),
-                          fontSize: 15,
-                          height: 1.5),
-                    ).animate().fadeIn(delay: 200.ms, duration: 400.ms),
-                  const SizedBox(height: 32),
-                  if (notes.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(20.0),
-                      decoration: BoxDecoration(
-                        color: surface,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: text.withOpacity(0.08)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(children: [
-                            Icon(Icons.info_outline_rounded,
-                                color: sageColor, size: 20),
-                            const SizedBox(width: 8),
-                            Text('Keterangan:',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: sageColor,
-                                    fontSize: 14)),
-                          ]),
-                          const SizedBox(height: 12),
-                          Text(notes,
-                              style: TextStyle(
-                                  color: text.withOpacity(0.7),
-                                  fontSize: 14,
-                                  height: 1.5)),
-                        ],
-                      ),
-                    ).animate().fadeIn(delay: 300.ms),
-                ],
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            PageView.builder(
+              controller: _pageController,
+              itemCount: _items.length,
+              onPageChanged: _onPageChanged,
+              itemBuilder: (context, index) => _buildReadingContent(
+                context,
+                index,
+                colorScheme,
+                bottomContentPadding,
               ),
             ),
-          ),
-
-          Container(
-            padding:
-                const EdgeInsets.only(top: 24, left: 24, right: 24, bottom: 40),
-            decoration: BoxDecoration(
-              color: _isCompleted ? sageColor.withOpacity(0.15) : surface,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(40)),
-              boxShadow: [
-                BoxShadow(
-                  color: (settings.isDarkMode ? Colors.black : Colors.black26).withOpacity(0.15),
-                  blurRadius: 20,
-                  offset: const Offset(0, -5),
-                )
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_isPr9 && _pr9Session == 'malam')
-                  Text(
-                    "Malam: unlimited",
-                    style: TextStyle(color: text.withOpacity(0.4), fontSize: 12),
-                  )
-                else if (_isPr9)
-                  Text(
-                    "Sesi $_pr9Session: sisa ${_maxCount - _counter}x",
-                    style: TextStyle(color: text.withOpacity(0.4), fontSize: 12),
-                  )
-                else if (_isCompleted)
-                  Text(
-                    "Target $_maxCount dzikir hari ini selesai",
-                    style: TextStyle(
-                      color: sageColor,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  )
-                else
-                  Text(
-                    "Tap untuk menghitung • Target: $_maxCount",
-                    style: TextStyle(color: text.withOpacity(0.45), fontSize: 12),
-                  ),
-                const SizedBox(height: 16),
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(40),
-                    boxShadow: (!_isPr9 && _isCompleted)
-                        ? [
-                            BoxShadow(
-                              color: sageColor.withOpacity(0.35),
-                              blurRadius: 16,
-                              offset: const Offset(0, 4),
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: Material(
-                    color: _isPr9
-                        ? (_isCompleted
-                            ? sageColor
-                            : _maxCount < 999999 && _counter > 0
-                                ? sageColor.withOpacity(0.3)
-                                : sageColor)
-                        : (_isCompleted
-                            ? sageColor
-                            : (settings.isDarkMode
-                                ? surfaceColor.withOpacity(0.8)
-                                : const Color(0xFFF1F4F1))),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(40),
-                      side: BorderSide(
-                        color: _isPr9
-                            ? Colors.transparent
-                            : (_isCompleted
-                                ? sageColor
-                                : sageColor.withOpacity(0.3)),
-                        width: _isCompleted ? 2 : 1.5,
-                      ),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: _isCompleted ? null : _incrementCounter,
-                      child: Container(
-                        width: double.infinity,
-                        height: 140,
-                        alignment: Alignment.center,
-                        child: _isPr9 && _showCompletionAnim && _isCompleted
-                            ? ScaleTransition(
-                                scale: _checkAnim,
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.check_circle_rounded,
-                                        size: 48, color: onSageTextColor),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      'Selesai $_pr9Session!',
-                                      style: TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                        color: onSageTextColor,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            : Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  ScaleTransition(
-                                    scale: Tween<double>(begin: 1.0, end: 1.08)
-                                        .animate(
-                                      CurvedAnimation(
-                                        parent: _counterPulseCtrl,
-                                        curve: Curves.easeOut,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      '$_counter',
-                                      style: TextStyle(
-                                        fontSize: 64,
-                                        fontWeight: FontWeight.bold,
-                                        color: _isPr9
-                                            ? onSageTextColor
-                                            : (_isCompleted
-                                                ? onSageTextColor
-                                                : sageColor),
-                                      ),
-                                    ),
-                                  ),
-                                  if (_isPr9)
-                                    if (_pr9Session == 'malam')
-                                      const SizedBox.shrink()
-                                    else
-                                      Text(
-                                        '/ $_maxCount',
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          color:
-                                              onSageTextColor.withOpacity(0.7),
-                                        ),
-                                      )
-                                  else
-                                    Text(
-                                      _isCompleted
-                                          ? '/ $_maxCount • Selesai'
-                                          : '/ $_maxCount',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: _isCompleted
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
-                                        color: _isCompleted
-                                            ? onSageTextColor.withOpacity(0.85)
-                                            : text.withOpacity(0.45),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                      ),
-                    ),
-                  ),
-                ).animate(key: ValueKey(_counter)).scale(
-                  begin: const Offset(0.96, 0.96),
-                  end: const Offset(1.0, 1.0),
-                  duration: 150.ms,
-                  curve: Curves.easeOut,
-                ),
-              ],
-            ),
-          ),
-        ],
+            _buildTasbihPanel(context, colorScheme, bottomSafeArea),
+          ],
+        ),
       ),
-    ),
-  );
-}
+    );
+  }
 }

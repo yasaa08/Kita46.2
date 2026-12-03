@@ -1,43 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'services/haptic_service.dart';
 import 'app_settings.dart';
+import 'quick_access_service.dart';
+import 'utils/auth_guard.dart';
 import 'streak_service.dart';
-
-/// Split teks berisi marker "Versi N" (N = angka) menjadi list versi,
-/// lalu bersihkan sisa marker "Versi N:" dari konten masing-masing.
-List<Map<String, String>> _extractVersions(String raw) {
-  final result = <Map<String, String>>[];
-  if (raw.isEmpty) return result;
-
-  final regex = RegExp(r'Versi\s+(\d+)\b', caseSensitive: false);
-  final matches = regex.allMatches(raw).toList();
-  if (matches.isEmpty) {
-    result.add({'version': '1', 'content': raw.trim()});
-    return result;
-  }
-
-  for (int i = 0; i < matches.length; i++) {
-    final start = matches[i].end;
-    final end = (i + 1 < matches.length) ? matches[i + 1].start : raw.length;
-    var content = raw.substring(start, end).trim();
-
-    // Hapus titik dua yang nyangkut setelah "Versi N"
-    if (content.startsWith(':')) {
-      content = content.substring(1).trim();
-    } else if (content.startsWith(': ')) {
-      content = content.substring(2).trim();
-    }
-
-    if (content.isNotEmpty) {
-      result.add({
-        'version': matches[i].group(1)!,
-        'content': content,
-      });
-    }
-  }
-  return result;
-}
+import 'theme/app_typography.dart';
+import 'widgets/top_notification.dart';
+import 'widgets/version_selector.dart';
 
 class DetailDoaPage extends StatefulWidget {
   final Map<String, dynamic> doaData;
@@ -60,48 +30,105 @@ class _DetailDoaPageState extends State<DetailDoaPage>
   late AnimationController _floatingBarController;
   final ValueNotifier<bool> _floatingBarVisible = ValueNotifier(true);
   double _lastScrollOffset = 0;
-  final ScrollController _scrollController = ScrollController();
 
   final AppSettings _settings = AppSettings();
+  final QuickAccessService _quickAccess = QuickAccessService();
 
-  Color get sageColor => _settings.sageColor;
-  Color get surfaceColor => _settings.surfaceColor;
-  Color get bgColor => _settings.bgColor;
-  Color get textColor => _settings.textColor;
+  late final List<Map<String, dynamic>> _items;
+  late int _currentIndex;
+  late final PageController _pageController;
+  final Map<int, int> _versionIndexByPage = {};
 
-  int _currentVersionIndex = 0;
-  late final List<Map<String, String>> _arabicVersions;
-  late final List<Map<String, String>> _latinVersions;
-  late final List<Map<String, String>> _translationVersions;
-  late final List<Map<String, String>> _notesVersions;
-  late final int _maxVersionCount;
+  Map<String, dynamic> get _currentDoa => _items[_currentIndex];
 
-  void _navigate(int index) {
-    if (index < 0 || index >= widget.doaList.length) return;
-    if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
-    Navigator.pushReplacement(
-      context,
-      PageRouteBuilder(
-        pageBuilder: (_, __, ___) => DetailDoaPage(
-          doaData: widget.doaList[index],
-          doaList: widget.doaList,
-          currentIndex: index,
-        ),
-        transitionDuration: const Duration(milliseconds: 400),
-        transitionsBuilder: (_, animation, __, child) {
-          return FadeTransition(
-            opacity: animation,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0.05, 0.0),
-                end: Offset.zero,
-              ).animate(
-                  CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
-              child: child,
-            ),
-          );
-        },
+  String _quickAccessIdFor(Map<String, dynamic> doa) {
+    if (doa['id'] != null) {
+      return 'doa_${doa['id']}';
+    }
+    final title =
+        (doa['title'] ?? '').toString().toLowerCase().replaceAll(' ', '_');
+    return 'doa_$title';
+  }
+
+  String _formatSource(String rawNotes) {
+    final trimmed = rawNotes.trim();
+    if (trimmed.isEmpty) return '';
+    if (RegExp(r'^(Sumber|Riwayat|Catatan)\s*:', caseSensitive: false)
+        .hasMatch(trimmed)) {
+      return trimmed;
+    }
+    return 'Sumber: $trimmed';
+  }
+
+  void _goToPage(int index) {
+    if (index < 0 || index >= _items.length) return;
+    if (_settings.hapticEnabled) AppHaptics.light();
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Future<void> _copyCurrentDoa(ColorScheme colorScheme) async {
+    final doa = _currentDoa;
+    final title = (doa['title'] ?? 'Doa').toString();
+    final arabicVersions =
+        extractTextVersions((doa['arabic'] ?? '').toString());
+    final latinVersions = extractTextVersions((doa['latin'] ?? '').toString());
+    final translationVersions =
+        extractTextVersions((doa['translation'] ?? '').toString());
+    final notesVersions = extractTextVersions((doa['notes'] ?? '').toString());
+
+    final versionIndex = _versionIndexByPage[_currentIndex] ?? 0;
+    final arabic = resolveVersionText(arabicVersions, versionIndex);
+    final latin = resolveVersionText(latinVersions, versionIndex);
+    final translation = resolveVersionText(translationVersions, versionIndex);
+    final notes = _formatSource(
+      resolveVersionText(
+        notesVersions,
+        versionIndex,
+        fallbackToFirstWhenSingle: true,
       ),
+    );
+
+    final buffer = StringBuffer(title);
+    if (arabic.isNotEmpty) buffer.write('\n\n$arabic');
+    if (latin.isNotEmpty) buffer.write('\n\n$latin');
+    if (translation.isNotEmpty) buffer.write('\n\n"$translation"');
+    if (notes.isNotEmpty) buffer.write('\n\n$notes');
+
+    await Clipboard.setData(ClipboardData(text: buffer.toString()));
+    if (_settings.hapticEnabled) AppHaptics.light();
+    if (!mounted) return;
+    showTopNotification(
+      context,
+      'Doa disalin',
+      bgColor: colorScheme.primary,
+      icon: Icons.copy_rounded,
+    );
+  }
+
+  Future<void> _togglePinCurrentDoa(ColorScheme colorScheme) async {
+    if (!AuthGuard.requireLogin(context)) return;
+    final doa = _currentDoa;
+    final title = (doa['title'] ?? 'Doa').toString();
+    final id = _quickAccessIdFor(doa);
+    final added = await _quickAccess.toggleItem(
+      QuickAccessItem(
+        id: id,
+        title: title,
+        type: 'doa',
+        data: doa,
+      ),
+    );
+    if (_settings.hapticEnabled) AppHaptics.light();
+    if (!mounted) return;
+    showTopNotification(
+      context,
+      added ? 'Doa disematkan di Akses Cepat' : 'Doa dihapus dari Akses Cepat',
+      bgColor: colorScheme.primary,
+      icon: added ? Icons.star_rounded : Icons.star_border_rounded,
     );
   }
 
@@ -109,357 +136,376 @@ class _DetailDoaPageState extends State<DetailDoaPage>
   void initState() {
     super.initState();
     _settings.addListener(_onSettingsChange);
+    _quickAccess.addListener(_onSettingsChange);
     StreakService().recordActivity('doa');
+
+    _items = widget.doaList.isNotEmpty ? widget.doaList : [widget.doaData];
+    _currentIndex = widget.doaList.isNotEmpty
+        ? widget.currentIndex.clamp(0, _items.length - 1)
+        : 0;
+    _pageController = PageController(initialPage: _currentIndex);
+
     _floatingBarController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 500),
+      duration: const Duration(milliseconds: 350),
       value: 1.0,
     );
-    _scrollController.addListener(_onScroll);
-    _initVersions();
   }
 
   @override
   void dispose() {
     _settings.removeListener(_onSettingsChange);
+    _quickAccess.removeListener(_onSettingsChange);
+    _pageController.dispose();
     _floatingBarVisible.dispose();
     _floatingBarController.dispose();
-    _scrollController.removeListener(_onScroll);
-    _scrollController.dispose();
     super.dispose();
   }
 
   void _onSettingsChange() => setState(() {});
 
-  void _initVersions() {
-    _arabicVersions = _extractVersions(widget.doaData['arabic'] ?? '');
-    _latinVersions = _extractVersions(widget.doaData['latin'] ?? '');
-    _translationVersions =
-        _extractVersions(widget.doaData['translation'] ?? '');
-    _notesVersions = _extractVersions(widget.doaData['notes'] ?? '');
+  bool _onVerticalScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification is ScrollUpdateNotification) {
+      final offset = notification.metrics.pixels;
+      final delta = offset - _lastScrollOffset;
+      _lastScrollOffset = offset;
+      if (delta > 8 && offset > 40 && _floatingBarVisible.value) {
+        _floatingBarVisible.value = false;
+        _floatingBarController.reverse();
+      } else if ((delta < -8 || offset <= 24) && !_floatingBarVisible.value) {
+        _floatingBarVisible.value = true;
+        _floatingBarController.forward();
+      }
+    }
+    return false;
+  }
 
-    _maxVersionCount = [
-      _arabicVersions.length,
-      _latinVersions.length,
-      _translationVersions.length,
-      _notesVersions.length,
+  Widget _buildDoaContent(
+    BuildContext context,
+    int pageIndex,
+    ColorScheme colorScheme,
+  ) {
+    final doa = _items[pageIndex];
+    final arabicVersions =
+        extractTextVersions((doa['arabic'] ?? '').toString());
+    final latinVersions = extractTextVersions((doa['latin'] ?? '').toString());
+    final translationVersions =
+        extractTextVersions((doa['translation'] ?? '').toString());
+    final notesVersions = extractTextVersions((doa['notes'] ?? '').toString());
+
+    int maxVersionCount = [
+      arabicVersions.length,
+      latinVersions.length,
+      translationVersions.length,
+      notesVersions.length,
     ].fold(0, (a, b) => a > b ? a : b);
+    if (maxVersionCount == 0) maxVersionCount = 1;
 
-    if (_maxVersionCount == 0) _maxVersionCount = 1;
-    _currentVersionIndex = 0;
-  }
+    final currentVersionIndex =
+        (_versionIndexByPage[pageIndex] ?? 0).clamp(0, maxVersionCount - 1);
 
-  void _onScroll() {
-    final offset = _scrollController.offset;
-    final delta = offset - _lastScrollOffset;
-    _lastScrollOffset = offset;
-    if (delta > 8 && _floatingBarVisible.value) {
-      _floatingBarVisible.value = false;
-      _floatingBarController.reverse();
-    } else if (delta < -8 && !_floatingBarVisible.value) {
-      _floatingBarVisible.value = true;
-      _floatingBarController.forward();
-    }
-  }
+    final String arabic =
+        resolveVersionText(arabicVersions, currentVersionIndex);
+    final String latin = resolveVersionText(latinVersions, currentVersionIndex);
+    final String translation =
+        resolveVersionText(translationVersions, currentVersionIndex);
+    final String rawNotes = resolveVersionText(
+      notesVersions,
+      currentVersionIndex,
+      fallbackToFirstWhenSingle: true,
+    );
+    final String formattedSource = _formatSource(rawNotes);
 
-  /// Dropdown versi bentuk pil kecil – compact, tidak full width.
-  Widget _buildVersionDropdown() {
-    if (_maxVersionCount <= 1) return const SizedBox.shrink();
+    final String title = (doa['title'] ?? 'Detail Doa').toString();
+    final String category = (doa['category'] ?? '').toString().trim();
 
-    final List<DropdownMenuItem<int>> items = [];
-    for (int i = 0; i < _maxVersionCount; i++) {
-      items.add(
-        DropdownMenuItem<int>(
-          value: i,
-          child: Text(
-            'Versi ${i + 1}',
-            style: TextStyle(
-              fontSize: 12,
-              color: sageColor,
-              fontWeight: FontWeight.w600,
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        24,
+        12,
+        24,
+        _items.length > 1 ? 120 : 40,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Label Kategori Kecil (Uppercase Muted)
+          if (category.isNotEmpty) ...[
+            Text(
+              category.toUpperCase(),
+              textAlign: TextAlign.left,
+              style: AppTypography.label(
+                size: 11,
+                weight: FontWeight.w600,
+                letterSpacing: 0.9,
+                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.72),
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+
+          // Judul Doa Lengkap (Editorial Typography-First, Tanpa maxLines)
+          Text(
+            title,
+            textAlign: TextAlign.left,
+            style: AppTypography.headline(
+              size: 22,
+              weight: FontWeight.w800,
+              letterSpacing: -0.4,
+              height: 1.25,
+              color: colorScheme.onSurface,
             ),
           ),
-        ),
-      );
-    }
+          const SizedBox(height: 24),
 
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(0, 8, 0, 8),
-        height: 30,
-        padding: const EdgeInsets.only(left: 10, right: 4),
-        decoration: BoxDecoration(
-          color: surfaceColor,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: textColor.withOpacity(0.08)),
-        ),
-        child: DropdownButtonHideUnderline(
-          child: DropdownButton<int>(
-            value: _currentVersionIndex,
-            items: items,
-            isDense: true,
-            style: TextStyle(
-              fontSize: 12,
-              color: sageColor,
-              fontWeight: FontWeight.w600,
+          VersionDropdownPill(
+            maxVersionCount: maxVersionCount,
+            currentVersionIndex: currentVersionIndex,
+            hapticEnabled: _settings.hapticEnabled,
+            onChanged: (v) => setState(() => _versionIndexByPage[pageIndex] = v),
+          ),
+
+          // Teks Arab (Font LPMQ Standar Kemenag secara default)
+          if (arabic.isNotEmpty) ...[
+            Text(
+              arabic,
+              textAlign: TextAlign.right,
+              textDirection: TextDirection.rtl,
+              style: _settings.getArabicStyle(
+                fontSize: _settings.arabicFontSize + 4,
+                color: colorScheme.onSurface,
+                height: 2.05,
+              ),
             ),
-            selectedItemBuilder: (context) {
-              return List.generate(_maxVersionCount, (i) {
-                return Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Versi ${i + 1}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: sageColor,
-                      fontWeight: FontWeight.w600,
+            const SizedBox(height: 28),
+          ],
+
+          // Transliterasi Latin
+          if (latin.isNotEmpty) ...[
+            Text(
+              latin,
+              style: AppTypography.body(
+                size: 15.5,
+                weight: FontWeight.w500,
+                color: colorScheme.onSurface.withValues(alpha: 0.92),
+                height: 1.65,
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+
+          // Terjemahan
+          if (translation.isNotEmpty) ...[
+            Text(
+              translation,
+              style: AppTypography.body(
+                size: 14.5,
+                weight: FontWeight.w400,
+                color: colorScheme.onSurfaceVariant,
+                height: 1.65,
+              ),
+            ),
+          ],
+
+          // Sumber / Keterangan Minimalis (Garis tipis + teks tenang)
+          if (formattedSource.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            Divider(
+              height: 1,
+              thickness: 0.6,
+              color: colorScheme.outlineVariant.withValues(alpha: 0.25),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              formattedSource,
+              style: AppTypography.body(
+                size: 12,
+                weight: FontWeight.w400,
+                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
+                height: 1.55,
+              ),
+            ),
+          ],
+
+          // Tombol Salin minimalis di bagian paling bawah konten
+          const SizedBox(height: 28),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => _copyCurrentDoa(colorScheme),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.copy_rounded,
+                      size: 15,
+                      color: colorScheme.onSurfaceVariant.withValues(alpha: 0.68),
                     ),
-                  ),
-                );
-              });
-            },
-            dropdownColor: surfaceColor,
-            borderRadius: BorderRadius.circular(12),
-            padding: EdgeInsets.zero,
-            iconSize: 14,
-            icon: Icon(
-              Icons.keyboard_arrow_down_rounded,
-              color: sageColor.withOpacity(0.5),
-              size: 14,
+                    const SizedBox(width: 6),
+                    Text(
+                      'Salin',
+                      style: AppTypography.label(
+                        size: 13,
+                        weight: FontWeight.w500,
+                        color:
+                            colorScheme.onSurfaceVariant.withValues(alpha: 0.72),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            onChanged: (int? v) {
-              if (v == null || v == _currentVersionIndex) return;
-              if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
-              setState(() => _currentVersionIndex = v);
-            },
           ),
-        ),
+        ],
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final settings = _settings;
-    final bg = bgColor;
-    final surface = surfaceColor;
-    final text = textColor;
+    final colorScheme = Theme.of(context).colorScheme;
+    final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
 
-    final String title = widget.doaData['title'] ?? 'Detail Doa';
-
-    final hasPrev = widget.doaList.isNotEmpty && widget.currentIndex > 0;
-    final hasNext = widget.doaList.isNotEmpty &&
-        widget.currentIndex < widget.doaList.length - 1;
-
-    final String arabic = (_currentVersionIndex < _arabicVersions.length)
-        ? _arabicVersions[_currentVersionIndex]['content'] ?? ''
-        : '';
-    final String latin = (_currentVersionIndex < _latinVersions.length)
-        ? _latinVersions[_currentVersionIndex]['content'] ?? ''
-        : '';
-    final String translation =
-        (_currentVersionIndex < _translationVersions.length)
-            ? _translationVersions[_currentVersionIndex]['content'] ?? ''
-            : '';
-    final String notes = (_currentVersionIndex < _notesVersions.length)
-        ? _notesVersions[_currentVersionIndex]['content'] ?? ''
-        : '';
-
-    final String notesLabel = _maxVersionCount > 1
-        ? 'Keterangan Versi ${_currentVersionIndex + 1}:'
-        : 'Keterangan:';
+    final bool isPinned = _quickAccess.hasItem(_quickAccessIdFor(_currentDoa));
+    final bool hasMultiple = _items.length > 1;
+    final bool hasPrev = _currentIndex > 0;
+    final bool hasNext = _currentIndex < _items.length - 1;
 
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: scaffoldBg,
       appBar: AppBar(
-        title: Text(
-          title,
-          style: TextStyle(
-              fontWeight: FontWeight.w500, fontSize: 17, color: text),
-        ),
-        backgroundColor: bg,
-        foregroundColor: text,
-        surfaceTintColor: Colors.transparent,
         centerTitle: true,
+        title: hasMultiple
+            ? Text(
+                '${_currentIndex + 1} / ${_items.length}',
+                style: AppTypography.label(
+                  size: 14,
+                  weight: FontWeight.w600,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              )
+            : null,
+        backgroundColor: scaffoldBg,
+        foregroundColor: colorScheme.onSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        actions: [
+          IconButton(
+            tooltip: isPinned
+                ? 'Hapus dari Akses Cepat'
+                : 'Sematkan ke Akses Cepat',
+            icon: Icon(
+              isPinned ? Icons.star_rounded : Icons.star_border_rounded,
+              size: 22,
+              color:
+                  isPinned ? colorScheme.primary : colorScheme.onSurfaceVariant,
+            ),
+            onPressed: () => _togglePinCurrentDoa(colorScheme),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: Stack(
         fit: StackFit.expand,
         children: [
-          SingleChildScrollView(
-            controller: _scrollController,
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 160),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildVersionDropdown(),
-
-                // Arab
-                if (arabic.isNotEmpty) ...[
-                  Text(
-                    arabic,
-                    textAlign: TextAlign.right,
-                    style: settings.getArabicStyle(
-                        fontSize: settings.arabicFontSize + 4,
-                        color: sageColor,
-                        height: 1.9),
-                  ).animate().fadeIn(duration: 400.ms),
-                  const SizedBox(height: 24),
-                ],
-
-                // Latin
-                if (latin.isNotEmpty) ...[
-                  Text(
-                    latin,
-                    style: TextStyle(
-                        fontSize: 16,
-                        color: text,
-                        fontWeight: FontWeight.w500,
-                        height: 1.6),
-                  ).animate().fadeIn(delay: 100.ms, duration: 400.ms),
-                  const SizedBox(height: 12),
-                ],
-
-                // Terjemahan
-                if (translation.isNotEmpty) ...[
-                  Text(
-                    translation,
-                    style: TextStyle(
-                        color: text.withOpacity(0.6),
-                        fontSize: 15,
-                        height: 1.5),
-                  ).animate().fadeIn(delay: 200.ms, duration: 400.ms),
-                  const SizedBox(height: 32),
-                ],
-
-                // Keterangan
-                if (notes.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: surface,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                          color: text.withOpacity(0.08)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(children: [
-                          Icon(Icons.info_outline_rounded,
-                              color: sageColor, size: 18),
-                          const SizedBox(width: 8),
-                          Text(
-                            notesLabel,
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: sageColor,
-                                fontSize: 13),
-                          ),
-                        ]),
-                        const SizedBox(height: 12),
-                        Text(
-                          notes,
-                          style: TextStyle(
-                              color: text.withOpacity(0.7),
-                              fontSize: 14,
-                              height: 1.6),
-                        ),
-                      ],
-                    ),
-                  )
-                      .animate()
-                      .fadeIn(delay: 300.ms, duration: 350.ms)
-                      .slideY(begin: 0.05),
-              ],
+          NotificationListener<ScrollNotification>(
+            onNotification: _onVerticalScroll,
+            child: PageView.builder(
+              controller: _pageController,
+              itemCount: _items.length,
+              onPageChanged: (index) {
+                setState(() => _currentIndex = index);
+                _lastScrollOffset = 0;
+                if (!_floatingBarVisible.value) {
+                  _floatingBarVisible.value = true;
+                  _floatingBarController.forward();
+                }
+              },
+              itemBuilder: (context, index) =>
+                  _buildDoaContent(context, index, colorScheme),
             ),
           ),
 
-          if (widget.doaList.isNotEmpty)
+          // Kapsul Navigasi Bawah Minimalis (<  1 / 54  >)
+          if (hasMultiple)
             Positioned(
               bottom: 20,
-              left: 20,
-              right: 20,
-              child: ValueListenableBuilder<bool>(
-                valueListenable: _floatingBarVisible,
-                builder: (context, isVisible, child) {
-                  return AnimatedBuilder(
-                    animation: _floatingBarController,
-                    builder: (_, child) {
-                      final springVal =
-                          Curves.elasticOut.transform(_floatingBarController.value);
-                      final clamped = springVal.clamp(0.0, 1.2);
-                      return Transform.translate(
-                        offset: Offset(0, 100 * (1 - clamped)),
-                        child: Opacity(
-                          opacity: _floatingBarController.value.clamp(0.0, 1.0),
-                          child: Transform.scale(
-                            scale: 0.8 + (0.2 * clamped),
-                            child: child,
-                          ),
-                        ),
-                      );
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: (settings.isDarkMode ? const Color(0xFF2A2D27) : Colors.white).withOpacity(0.97),
-                        borderRadius: BorderRadius.circular(100),
-                        boxShadow: [
-                          BoxShadow(
-                              color: (settings.isDarkMode ? Colors.black : Colors.black26).withOpacity(0.15),
-                              blurRadius: 20,
-                              offset: const Offset(0, 4)),
-                        ],
-                        border: Border.all(color: text.withOpacity(0.08)),
-                      ),
-                      child: Row(
-                        children: [
-                          if (hasPrev)
-                            _NavBtn(
-                              icon: Icons.arrow_back_ios_rounded,
-                              onTap: () => _navigate(widget.currentIndex - 1),
-                              sageColor: sageColor,
-                            )
-                          else
-                            const SizedBox(width: 56),
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  title,
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                      color: text),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                ),
-                                Text(
-                                  '${widget.currentIndex + 1} / ${widget.doaList.length}',
-                                  style: TextStyle(
-                                      fontSize: 10,
-                                      color: text.withOpacity(0.4)),
-                                ),
-                              ],
+              left: 0,
+              right: 0,
+              child: Center(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _floatingBarVisible,
+                  builder: (context, isVisible, child) {
+                    return AnimatedBuilder(
+                      animation: _floatingBarController,
+                      builder: (_, child) {
+                        final curved = Curves.easeOutCubic
+                            .transform(_floatingBarController.value);
+                        return IgnorePointer(
+                          ignoring: _floatingBarController.value < 0.1,
+                          child: Transform.translate(
+                            offset: Offset(0, 72 * (1 - curved)),
+                            child: Opacity(
+                              opacity: curved.clamp(0.0, 1.0),
+                              child: child,
                             ),
                           ),
-                          if (hasNext)
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: colorScheme.surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(999),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(
+                                alpha: _settings.isDarkMode ? 0.28 : 0.10,
+                              ),
+                              blurRadius: 18,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             _NavBtn(
-                              icon: Icons.arrow_forward_ios_rounded,
-                              onTap: () => _navigate(widget.currentIndex + 1),
-                              sageColor: sageColor,
-                            )
-                          else
-                            const SizedBox(width: 56),
-                        ],
+                              icon: Icons.chevron_left_rounded,
+                              enabled: hasPrev,
+                              onTap: () => _goToPage(_currentIndex - 1),
+                              colorScheme: colorScheme,
+                            ),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 20),
+                              child: Text(
+                                '${_currentIndex + 1} / ${_items.length}',
+                                style: AppTypography.title(
+                                  size: 13,
+                                  weight: FontWeight.w700,
+                                  color: colorScheme.onSurface,
+                                ),
+                              ),
+                            ),
+                            _NavBtn(
+                              icon: Icons.chevron_right_rounded,
+                              enabled: hasNext,
+                              onTap: () => _goToPage(_currentIndex + 1),
+                              colorScheme: colorScheme,
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
         ],
@@ -470,13 +516,15 @@ class _DetailDoaPageState extends State<DetailDoaPage>
 
 class _NavBtn extends StatefulWidget {
   final IconData icon;
+  final bool enabled;
   final VoidCallback onTap;
-  final Color sageColor;
+  final ColorScheme colorScheme;
 
   const _NavBtn({
     required this.icon,
+    required this.enabled,
     required this.onTap,
-    required this.sageColor,
+    required this.colorScheme,
   });
 
   @override
@@ -488,24 +536,37 @@ class _NavBtnState extends State<_NavBtn> {
 
   @override
   Widget build(BuildContext context) {
+    final activeColor = widget.colorScheme.primary;
+    final disabledColor =
+        widget.colorScheme.onSurfaceVariant.withValues(alpha: 0.3);
+
     return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) {
-        setState(() => _pressed = false);
-        widget.onTap();
-      },
-      onTapCancel: () => setState(() => _pressed = false),
+      onTapDown: widget.enabled ? (_) => setState(() => _pressed = true) : null,
+      onTapUp: widget.enabled
+          ? (_) {
+              setState(() => _pressed = false);
+              widget.onTap();
+            }
+          : null,
+      onTapCancel:
+          widget.enabled ? () => setState(() => _pressed = false) : null,
       child: AnimatedScale(
         scale: _pressed ? 0.9 : 1.0,
         duration: const Duration(milliseconds: 120),
         child: Container(
-          width: 56,
-          height: 56,
+          width: 42,
+          height: 42,
           decoration: BoxDecoration(
-            color: widget.sageColor.withOpacity(0.15),
-            borderRadius: BorderRadius.circular(100),
+            color: widget.enabled
+                ? activeColor.withValues(alpha: 0.14)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
           ),
-          child: Icon(widget.icon, color: widget.sageColor, size: 18),
+          child: Icon(
+            widget.icon,
+            color: widget.enabled ? activeColor : disabledColor,
+            size: 22,
+          ),
         ),
       ),
     );

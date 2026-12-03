@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -23,6 +24,10 @@ class PrayerNotificationService extends ChangeNotifier {
   bool _notificationsEnabled = false;
   bool _isPromptDismissed = false;
   int _reminderMinutesBefore = 10;
+  bool _isLocationListenerAttached = false;
+  bool _isRescheduling = false;
+  bool _rescheduleQueued = false;
+  String? _lastScheduledLocationKey;
   final Map<String, bool> _enabledPrayers = {
     'Subuh': true,
     'Dzuhur': true,
@@ -30,6 +35,10 @@ class PrayerNotificationService extends ChangeNotifier {
     'Maghrib': true,
     'Isya': true,
   };
+
+  /// Rentang penjadwalan otomatis ke depan (10 hari × 5 waktu = maks 50 notifikasi,
+  /// aman di bawah batas iOS 64 & Android 500).
+  static const int _scheduleHorizonDays = 10;
 
   bool get isInitialized => _isInitialized;
   bool get notificationsEnabled => _notificationsEnabled;
@@ -42,17 +51,40 @@ class PrayerNotificationService extends ChangeNotifier {
   static const String _channelName = 'Pengingat Waktu Sholat';
   static const String _channelDescription =
       'Notifikasi jadwal dan pengingat waktu sholat';
+  static const int dailyMorningReminderId = 5001;
+  static const int dailyAfternoonReminderId = 5002;
+  static const int testNotificationId = 9998;
+  static const MethodChannel _alarmPermChannel =
+      MethodChannel('com.kita462.quran/alarm_permissions');
 
-  /// Inisialisasi plugin notifikasi dan timezone database
+  String _locationKeyFor(CityPrayerData city) {
+    return '${city.name}|${city.lat.toStringAsFixed(4)}|'
+        '${city.lng.toStringAsFixed(4)}|${city.gmtOffset}';
+  }
+
+  void _onHomeLocationChanged() {
+    if (!_isInitialized || !_notificationsEnabled) return;
+    final currentKey = _locationKeyFor(PrayerTimeService().selectedCity);
+    if (currentKey == _lastScheduledLocationKey) return;
+    debugPrint(
+      '[PrayerNotificationService] Lokasi Home berubah ($currentKey), menjadwalkan ulang...',
+    );
+    rescheduleAllPrayerNotifications();
+  }
+
+  /// Inisialisasi plugin notifikasi, timezone database, dan sinkronisasi lokasi Home
   Future<void> init() async {
     if (_isInitialized) return;
 
     try {
+      // Pastikan lokasi aktif pengguna di Home sudah dimuat sebelum penjadwalan
+      await PrayerTimeService().init();
+
       tz.initializeTimeZones();
       _updateLocalTimeZone();
 
       const AndroidInitializationSettings androidSettings =
-          AndroidInitializationSettings('@mipmap/launcher_icon');
+          AndroidInitializationSettings('@drawable/ic_notification');
 
       const DarwinInitializationSettings darwinSettings =
           DarwinInitializationSettings(
@@ -80,7 +112,7 @@ class PrayerNotificationService extends ChangeNotifier {
           _channelId,
           _channelName,
           description: _channelDescription,
-          importance: Importance.high,
+          importance: Importance.max,
           playSound: true,
           enableVibration: true,
         );
@@ -93,6 +125,11 @@ class PrayerNotificationService extends ChangeNotifier {
 
       await loadSettings();
       _isInitialized = true;
+
+      if (!_isLocationListenerAttached) {
+        PrayerTimeService().addListener(_onHomeLocationChanged);
+        _isLocationListenerAttached = true;
+      }
 
       if (_notificationsEnabled) {
         await rescheduleAllPrayerNotifications();
@@ -214,20 +251,29 @@ class PrayerNotificationService extends ChangeNotifier {
     }
   }
 
-  /// Menjadwalkan pengingat waktu sholat untuk 7 hari ke depan secara presisi
+  /// Menjadwalkan pengingat 5 waktu sholat untuk 10 hari ke depan secara presisi
+  /// mengikuti lokasi aktif yang dipilih pengguna di halaman Home.
   Future<void> rescheduleAllPrayerNotifications() async {
-    if (!_notificationsEnabled) {
-      await _notificationsPlugin.cancelAll();
+    if (_isRescheduling) {
+      _rescheduleQueued = true;
       return;
     }
 
+    if (!_notificationsEnabled) {
+      await _notificationsPlugin.cancelAll();
+      _lastScheduledLocationKey = null;
+      return;
+    }
+
+    _isRescheduling = true;
     try {
       await _notificationsPlugin.cancelAll();
       _updateLocalTimeZone();
 
       final prayerService = PrayerTimeService();
-      final cityName = prayerService.selectedCity.name;
-      final now = DateTime.now();
+      final activeCity = prayerService.selectedCity;
+      final cityName = activeCity.name;
+      final tzNow = tz.TZDateTime.now(tz.local);
 
       const prayerKeys = ['Subuh', 'Dzuhur', 'Ashar', 'Maghrib', 'Isya'];
 
@@ -236,11 +282,13 @@ class PrayerNotificationService extends ChangeNotifier {
         _channelId,
         _channelName,
         channelDescription: _channelDescription,
-        importance: Importance.high,
-        priority: Priority.high,
-        icon: '@mipmap/launcher_icon',
+        importance: Importance.max,
+        priority: Priority.max,
+        icon: '@drawable/ic_notification',
+        color: Color(0xFFB2C8BA),
         playSound: true,
         enableVibration: true,
+        visibility: NotificationVisibility.public,
       );
 
       const DarwinNotificationDetails darwinDetails =
@@ -255,9 +303,21 @@ class PrayerNotificationService extends ChangeNotifier {
         iOS: darwinDetails,
       );
 
-      for (int dayOffset = 0; dayOffset < 7; dayOffset++) {
-        final targetDate = now.add(Duration(days: dayOffset));
-        final times = prayerService.getPrayerTimes(targetDate);
+      final canExact = await canScheduleExactAlarms();
+      var scheduleMode = canExact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle;
+
+      int scheduledCount = 0;
+
+      for (int dayOffset = 0; dayOffset < _scheduleHorizonDays; dayOffset++) {
+        final tzTargetDay = tzNow.add(Duration(days: dayOffset));
+        final calcDate = DateTime(
+          tzTargetDay.year,
+          tzTargetDay.month,
+          tzTargetDay.day,
+        );
+        final times = prayerService.getPrayerTimes(calcDate);
 
         for (int pIndex = 0; pIndex < prayerKeys.length; pIndex++) {
           final prayerName = prayerKeys[pIndex];
@@ -274,47 +334,163 @@ class PrayerNotificationService extends ChangeNotifier {
           final minute = int.tryParse(parts[1]);
           if (hour == null || minute == null) continue;
 
-          var scheduledTime = DateTime(
-            targetDate.year,
-            targetDate.month,
-            targetDate.day,
+          var tzScheduled = tz.TZDateTime(
+            tz.local,
+            tzTargetDay.year,
+            tzTargetDay.month,
+            tzTargetDay.day,
             hour,
             minute,
           );
 
           if (_reminderMinutesBefore > 0) {
-            scheduledTime = scheduledTime
+            tzScheduled = tzScheduled
                 .subtract(Duration(minutes: _reminderMinutesBefore));
           }
 
           // Hanya jadwalkan jika waktu target masih di masa depan
-          if (scheduledTime.isAfter(now)) {
-            final notifId = (dayOffset * 10) + pIndex;
-            final tzScheduled = tz.TZDateTime.from(scheduledTime, tz.local);
+          if (!tzScheduled.isAfter(tzNow)) continue;
 
-            final title = _reminderMinutesBefore > 0
-                ? 'Waktu $prayerName Segera Tiba'
-                : 'Waktu Sholat $prayerName';
+          final notifId = (dayOffset * 10) + pIndex;
 
-            final body = _reminderMinutesBefore > 0
-                ? '$_reminderMinutesBefore menit lagi menuju waktu sholat $prayerName ($timeStr) untuk wilayah $cityName'
-                : 'Telah masuk waktu sholat $prayerName ($timeStr) untuk wilayah $cityName';
+          final title = _reminderMinutesBefore > 0
+              ? 'Waktu $prayerName Segera Tiba'
+              : 'Waktu Sholat $prayerName';
 
+          final body = _reminderMinutesBefore > 0
+              ? '$_reminderMinutesBefore menit lagi menuju waktu sholat $prayerName ($timeStr) untuk wilayah $cityName'
+              : 'Telah masuk waktu sholat $prayerName ($timeStr) untuk wilayah $cityName';
+
+          try {
             await _notificationsPlugin.zonedSchedule(
               id: notifId,
               title: title,
               body: body,
               scheduledDate: tzScheduled,
               notificationDetails: platformDetails,
-              androidScheduleMode:
-                  AndroidScheduleMode.exactAllowWhileIdle,
+              androidScheduleMode: scheduleMode,
+            );
+            scheduledCount++;
+          } catch (e) {
+            if (scheduleMode == AndroidScheduleMode.exactAllowWhileIdle) {
+              debugPrint(
+                '[PrayerNotificationService] exactAllowWhileIdle gagal ($e), fallback ke inexactAllowWhileIdle',
+              );
+              scheduleMode = AndroidScheduleMode.inexactAllowWhileIdle;
+              await _notificationsPlugin.zonedSchedule(
+                id: notifId,
+                title: title,
+                body: body,
+                scheduledDate: tzScheduled,
+                notificationDetails: platformDetails,
+                androidScheduleMode: scheduleMode,
+              );
+              scheduledCount++;
+            } else {
+              rethrow;
+            }
+          }
+        }
+      }
+
+      // Jadwalkan juga 2 pengingat harian berulang (03:00 WIB & 15:00 WIB)
+      // untuk baca Al-Qur'an & Dzikir PR 13 (ID terpisah: 5001 & 5002)
+      await _scheduleDailyIbadahReminders(
+        platformDetails: platformDetails,
+        scheduleMode: scheduleMode,
+      );
+
+      _lastScheduledLocationKey = _locationKeyFor(activeCity);
+      debugPrint(
+        '[PrayerNotificationService] Berhasil menjadwalkan $scheduledCount notifikasi ($_scheduleHorizonDays hari) + 2 pengingat harian WIB untuk $cityName (${activeCity.lat}, ${activeCity.lng})',
+      );
+    } catch (e) {
+      debugPrint('[PrayerNotificationService] reschedule error: $e');
+    } finally {
+      _isRescheduling = false;
+      if (_rescheduleQueued) {
+        _rescheduleQueued = false;
+        rescheduleAllPrayerNotifications();
+      }
+    }
+  }
+
+  /// Jadwalkan 2 notifikasi harian berulang pada pukul 03:00 WIB & 15:00 WIB
+  /// untuk pengingat baca Al-Qur'an dan Dzikir PR 13 (pagi & sore).
+  Future<void> _scheduleDailyIbadahReminders({
+    required NotificationDetails platformDetails,
+    required AndroidScheduleMode scheduleMode,
+  }) async {
+    try {
+      final wibLoc = tz.getLocation('Asia/Jakarta');
+      final nowWib = tz.TZDateTime.now(wibLoc);
+
+      tz.TZDateTime nextOccurrence(int hour, int minute) {
+        var target = tz.TZDateTime(
+          wibLoc,
+          nowWib.year,
+          nowWib.month,
+          nowWib.day,
+          hour,
+          minute,
+        );
+        if (!target.isAfter(nowWib)) {
+          target = target.add(const Duration(days: 1));
+        }
+        return target;
+      }
+
+      final reminders = <({int id, int hour, String title, String body})>[
+        (
+          id: dailyMorningReminderId,
+          hour: 3,
+          title: 'Sepertiga Malam & Dzikir Pagi',
+          body:
+              "Saatnya bangun, membaca Al-Qur'an, dan memulai Dzikir PR 13 pagi.",
+        ),
+        (
+          id: dailyAfternoonReminderId,
+          hour: 15,
+          title: "Al-Qur'an & Dzikir PR 13 Sore",
+          body:
+              "Waktunya membaca Al-Qur'an dan melanjutkan Dzikir PR 13 sore (termasuk PR 9 sore).",
+        ),
+      ];
+
+      for (final item in reminders) {
+        final scheduled = nextOccurrence(item.hour, 0);
+        try {
+          await _notificationsPlugin.zonedSchedule(
+            id: item.id,
+            title: item.title,
+            body: item.body,
+            scheduledDate: scheduled,
+            notificationDetails: platformDetails,
+            androidScheduleMode: scheduleMode,
+            matchDateTimeComponents: DateTimeComponents.time,
+          );
+        } catch (e) {
+          if (scheduleMode == AndroidScheduleMode.exactAllowWhileIdle) {
+            await _notificationsPlugin.zonedSchedule(
+              id: item.id,
+              title: item.title,
+              body: item.body,
+              scheduledDate: scheduled,
+              notificationDetails: platformDetails,
+              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+              matchDateTimeComponents: DateTimeComponents.time,
+            );
+          } else {
+            debugPrint(
+              '[PrayerNotificationService] Daily reminder ${item.id} error: $e',
             );
           }
         }
       }
-      debugPrint('[PrayerNotificationService] Successfully rescheduled 7-day prayer reminders');
     } catch (e) {
-      debugPrint('[PrayerNotificationService] reschedule error: $e');
+      debugPrint(
+        '[PrayerNotificationService] _scheduleDailyIbadahReminders error: $e',
+      );
     }
   }
 
@@ -328,7 +504,8 @@ class PrayerNotificationService extends ChangeNotifier {
         channelDescription: _channelDescription,
         importance: Importance.high,
         priority: Priority.high,
-        icon: '@mipmap/launcher_icon',
+        icon: '@drawable/ic_notification',
+        color: Color(0xFFB2C8BA),
       );
 
       const NotificationDetails details =
@@ -337,11 +514,159 @@ class PrayerNotificationService extends ChangeNotifier {
       await _notificationsPlugin.show(
         id: 9999,
         title: 'Pengingat Sholat Aktif',
-        body: 'Notifikasi pengingat waktu sholat Kita 46.2 berhasil diaktifkan.',
+        body: 'Notifikasi pengingat waktu sholat Saka berhasil diaktifkan.',
         notificationDetails: details,
       );
     } catch (e) {
       debugPrint('[PrayerNotificationService] showTestNotification error: $e');
+    }
+  }
+
+  /// Meminta izin Exact Alarm pada Android 12+
+  Future<bool> requestExactAlarmPermission() async {
+    try {
+      if (Platform.isAndroid) {
+        final androidImpl = _notificationsPlugin
+            .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>();
+        final res = await androidImpl?.requestExactAlarmsPermission();
+        return res ?? true;
+      }
+    } catch (e) {
+      debugPrint('[PrayerNotificationService] requestExactAlarmPermission error: $e');
+    }
+    return true;
+  }
+
+  /// Mengecek apakah izin Exact Alarm sudah aktif
+  Future<bool> canScheduleExactAlarms() async {
+    try {
+      if (Platform.isAndroid) {
+        final androidImpl = _notificationsPlugin
+            .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>();
+        final res = await androidImpl?.canScheduleExactNotifications();
+        return res ?? true;
+      }
+    } catch (e) {
+      debugPrint('[PrayerNotificationService] canScheduleExactAlarms error: $e');
+    }
+    return true;
+  }
+
+  /// Mengecek apakah aplikasi bebas dari pembatasan baterai (Android)
+  Future<bool> isIgnoringBatteryOptimizations() async {
+    try {
+      if (Platform.isAndroid) {
+        final res = await _alarmPermChannel
+            .invokeMethod<bool>('isIgnoringBatteryOptimizations');
+        return res ?? true;
+      }
+    } catch (e) {
+      debugPrint('[PrayerNotificationService] battery check error: $e');
+    }
+    return true;
+  }
+
+  /// Membuka pengaturan sistem untuk izin Exact Alarm
+  Future<void> openExactAlarmSettings() async {
+    try {
+      if (Platform.isAndroid) {
+        await _alarmPermChannel.invokeMethod('openExactAlarmSettings');
+      }
+    } catch (e) {
+      debugPrint('[PrayerNotificationService] openExactAlarmSettings error: $e');
+    }
+  }
+
+  /// Membuka pengaturan sistem untuk optimasi baterai
+  Future<void> openBatteryOptimizationSettings() async {
+    try {
+      if (Platform.isAndroid) {
+        await _alarmPermChannel.invokeMethod('openBatteryOptimizationSettings');
+      }
+    } catch (e) {
+      debugPrint('[PrayerNotificationService] openBatteryOptimizationSettings error: $e');
+    }
+  }
+
+  /// Mengembalikan jumlah jadwal pengingat sholat yang terdaftar aktif di sistem
+  Future<int> getPendingNotificationCount() async {
+    try {
+      final pending = await _notificationsPlugin.pendingNotificationRequests();
+      return pending.where((req) => req.id != testNotificationId).length;
+    } catch (e) {
+      debugPrint('[PrayerNotificationService] pendingNotificationRequests error: $e');
+      return 0;
+    }
+  }
+
+  /// Menjadwalkan 1 notifikasi uji coba adzan 5 detik dari sekarang dengan
+  /// channel, suara, dan AndroidScheduleMode.exactAllowWhileIdle yang sama
+  /// dengan jadwal asli (dengan fallback aman jika izin exact alarm belum diberikan).
+  Future<bool> scheduleTestAdzanNotification({
+    Duration delay = const Duration(seconds: 5),
+  }) async {
+    try {
+      if (!_isInitialized) {
+        await init();
+      }
+      await requestNotificationPermission();
+      await requestExactAlarmPermission();
+      _updateLocalTimeZone();
+
+      const AndroidNotificationDetails androidDetails =
+          AndroidNotificationDetails(
+        _channelId,
+        _channelName,
+        channelDescription: _channelDescription,
+        importance: Importance.max,
+        priority: Priority.max,
+        icon: '@drawable/ic_notification',
+        color: Color(0xFFB2C8BA),
+        playSound: true,
+        enableVibration: true,
+        visibility: NotificationVisibility.public,
+      );
+
+      const DarwinNotificationDetails darwinDetails = DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      );
+
+      const NotificationDetails platformDetails = NotificationDetails(
+        android: androidDetails,
+        iOS: darwinDetails,
+      );
+
+      final scheduled = tz.TZDateTime.now(tz.local).add(delay);
+
+      try {
+        await _notificationsPlugin.zonedSchedule(
+          id: testNotificationId,
+          title: 'Tes Notifikasi Adzan',
+          body: 'Pengingat waktu sholat Saka berfungsi normal dan siap berbunyi tepat waktu.',
+          scheduledDate: scheduled,
+          notificationDetails: platformDetails,
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        );
+      } catch (e) {
+        // Fallback jika izin Exact Alarm belum disetujui di Android 12+
+        debugPrint('[PrayerNotificationService] exactAllowWhileIdle failed, falling back: $e');
+        await _notificationsPlugin.zonedSchedule(
+          id: testNotificationId,
+          title: 'Tes Notifikasi Adzan',
+          body: 'Pengingat waktu sholat Saka berfungsi normal dan siap berbunyi tepat waktu.',
+          scheduledDate: scheduled,
+          notificationDetails: platformDetails,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        );
+      }
+      return true;
+    } catch (e) {
+      debugPrint('[PrayerNotificationService] scheduleTestAdzanNotification error: $e');
+      return false;
     }
   }
 }

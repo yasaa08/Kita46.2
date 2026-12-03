@@ -1,13 +1,15 @@
-// lib/daftar_surah_page.dart
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'dart:async';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'services/haptic_service.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'app_settings.dart';
 import 'detail_surah_page.dart';
 import 'main.dart';
-import 'utils/search_helper.dart';
+import 'quick_access_service.dart';
+import 'utils/quran_text_helper.dart';
 
 // Peta nama Arab 114 surah
 const List<String> _arabicNames = [
@@ -141,6 +143,9 @@ class _DaftarSurahPageState extends State<DaftarSurahPage> {
   final TextEditingController _searchController = TextEditingController();
   Timer? _debounce;
   final AppSettings _settings = AppSettings();
+  final QuickAccessService _quickAccess = QuickAccessService();
+  Map<String, dynamic>? _lastReadData;
+  int _selectedTabIndex = 0; // 0 = Surah, 1 = Tersimpan
 
   Color get sageColor => _settings.sageColor;
   Color get surfaceColor => _settings.surfaceColor;
@@ -165,6 +170,26 @@ class _DaftarSurahPageState extends State<DaftarSurahPage> {
     }
   }
 
+  Future<void> _loadLastRead() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null && !user.isAnonymous) {
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get();
+        if (doc.exists && mounted) {
+          final lr = doc.data()?['last_read_surah'];
+          if (lr is Map<String, dynamic>) {
+            setState(() {
+              _lastReadData = lr;
+            });
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
   void _filterSurah(String query) {
     if (_debounce?.isActive ?? false) _debounce!.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () {
@@ -177,11 +202,7 @@ class _DaftarSurahPageState extends State<DaftarSurahPage> {
               final surahNumber =
                   int.tryParse(surah['number'].toString()) ?? 0;
               final surahName = surah['name'].toString();
-              return SearchHelper.matchesSurah(
-                query,
-                surahNumber: surahNumber,
-                surahName: surahName,
-              );
+              return matchesSurahQuery(surahNumber, surahName, query);
             }).toList();
           }
         });
@@ -193,13 +214,16 @@ class _DaftarSurahPageState extends State<DaftarSurahPage> {
   void initState() {
     super.initState();
     _settings.addListener(_onSettingsChange);
+    _quickAccess.addListener(_onSettingsChange);
     readJson();
+    _loadLastRead();
     _searchController.addListener(() => _filterSurah(_searchController.text));
   }
 
   @override
   void dispose() {
     _settings.removeListener(_onSettingsChange);
+    _quickAccess.removeListener(_onSettingsChange);
     _searchController.dispose();
     _debounce?.cancel();
     super.dispose();
@@ -209,186 +233,475 @@ class _DaftarSurahPageState extends State<DaftarSurahPage> {
 
   @override
   Widget build(BuildContext context) {
-    final bg = bgColor;
-    final surface = surfaceColor;
-    final text = textColor;
-    final sage = sageColor;
-    final isDark = _settings.isDarkMode;
+    final colorScheme = Theme.of(context).colorScheme;
+    final lastSurahNum =
+        int.tryParse(_lastReadData?['number']?.toString() ?? '1') ?? 1;
+    final lastSurahName = getIndonesianSurahName(
+      lastSurahNum,
+      _lastReadData?['name']?.toString() ?? 'Al-Fatihah',
+    );
+    final lastAyahNum =
+        int.tryParse(_lastReadData?['ayah']?.toString() ?? '1') ?? 1;
+
+    final savedSurahs = _quickAccess.items
+        .where((i) => i.type == 'surah')
+        .toList();
 
     return Scaffold(
-      backgroundColor: bg,
-      appBar: AppBar(
-        title: Text('Daftar Surah',
-            style: TextStyle(fontWeight: FontWeight.w600, color: text)),
-        backgroundColor: bg,
-        foregroundColor: text,
-        surfaceTintColor: Colors.transparent,
-        centerTitle: true,
-      ),
-      body: Column(
-        children: [
-          // Search Bar
-          Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 20.0, vertical: 8.0),
-            child: Container(
-              decoration: BoxDecoration(
-                color: surface,
-                borderRadius: BorderRadius.circular(30.0),
-                border: Border.all(
-                  color: isDark ? Colors.transparent : const Color(0xFFE2E0D8),
-                ),
-                boxShadow: isDark
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.02),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-              ),
-              child: TextField(
-                controller: _searchController,
-                style: TextStyle(color: textColor),
-                decoration: InputDecoration(
-                  filled: false,
-                  hintText: 'Cari surah atau nomor...',
-                  hintStyle: TextStyle(
-                    color: isDark ? Colors.white38 : const Color(0xFF7A7F75),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // ── Header & Search Bar (Back Button + Pill Search Field) ────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: Icon(
+                      Icons.arrow_back_rounded,
+                      color: colorScheme.onSurface,
+                      size: 24,
+                    ),
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 40, minHeight: 40),
+                    onPressed: () {
+                      if (_settings.hapticEnabled) AppHaptics.light();
+                      Navigator.pop(context);
+                    },
                   ),
-                  prefixIcon: Icon(
-                    Icons.search,
-                    color: isDark ? Colors.white38 : sage,
-                  ),
-                  suffixIcon: _searchController.text.isNotEmpty
-                      ? IconButton(
-                          icon: Icon(
-                            Icons.clear_rounded,
-                            color: isDark ? Colors.white54 : const Color(0xFF7A7F75),
-                            size: 18,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Container(
+                      height: 48,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(
+                        color: colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.search_rounded,
+                            color: colorScheme.onSurfaceVariant,
+                            size: 20,
                           ),
-                          onPressed: () {
-                            _searchController.clear();
-                            _filterSurah('');
-                          })
-                      : null,
-                  border: InputBorder.none,
-                  contentPadding:
-                      const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
-                ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _searchController,
+                              cursorColor: colorScheme.primary,
+                              style: TextStyle(
+                                color: colorScheme.onSurface,
+                                fontSize: 14,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Cari nama atau nomor surat...',
+                                hintStyle: TextStyle(
+                                  color: colorScheme.onSurfaceVariant
+                                      .withValues(alpha: 0.7),
+                                  fontSize: 14,
+                                ),
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                          ),
+                          if (_searchController.text.isNotEmpty)
+                            GestureDetector(
+                              onTap: () {
+                                _searchController.clear();
+                                _filterSurah('');
+                              },
+                              child: Icon(
+                                Icons.close_rounded,
+                                color: colorScheme.onSurfaceVariant,
+                                size: 18,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ).animate().fadeIn(duration: 300.ms),
 
-          const SizedBox(height: 4),
-
-          // Daftar Surah
-          Expanded(
-            child: _isLoading
-                ? Center(child: CircularProgressIndicator(color: sage))
-                : _filteredSurah.isEmpty
-                    ? Center(
-                        child: Text('Surah tidak ditemukan',
-                            style: TextStyle(
-                              color: isDark ? Colors.white54 : const Color(0xFF7A7F75),
-                            )))
-                    : ListView.separated(
-                        itemCount: _filteredSurah.length,
-                        itemBuilder: (context, index) {
-                          final surah = _filteredSurah[index];
-                          final num = (surah['number'] as int?) ?? 1;
-                          final arabicName = num >= 1 && num <= 114
-                              ? _arabicNames[num - 1]
-                              : '';
-
-                          return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 20, vertical: 6),
-                            leading: Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: _settings.containerColor,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: _settings.containerBorderColor,
-                                ),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  num.toString(),
-                                  style: TextStyle(
-                                      color: sage,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold),
-                                ),
+            // ── Bagian Atas: Kartu "Terakhir Baca" & Tab Filter Minimalis ───
+            if (_searchController.text.isEmpty) ...[
+              // Kartu Ringkas "Terakhir Baca"
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "TERAKHIR DIBACA",
+                              style: TextStyle(
+                                color: colorScheme.onPrimary
+                                    .withValues(alpha: 0.72),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.8,
                               ),
                             ),
-                            title: Text(
-                              surah['name'],
+                            const SizedBox(height: 4),
+                            Text(
+                              lastSurahName,
                               style: TextStyle(
-                                  color: textColor,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600),
+                                color: colorScheme.onPrimary,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.4,
+                              ),
                             ),
-                            subtitle: Text(
-                              '${surah["revelation"]} • ${surah["numberOfAyahs"]} Ayat',
+                            const SizedBox(height: 2),
+                            Text(
+                              "Ayat $lastAyahNum",
                               style: TextStyle(
-                                  color: isDark
-                                      ? Colors.white54
-                                      : const Color(0xFF5A5F56),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500),
+                                color: colorScheme.onPrimary
+                                    .withValues(alpha: 0.85),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
-                            // Nama Arab di kanan
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (arabicName.isNotEmpty)
-                                  Text(
-                                    arabicName,
-                                    style: _settings.getArabicStyle(
-                                      fontSize: 20,
-                                      color: sage,
-                                    ),
-                                  ),
-                                const SizedBox(width: 8),
-                                Icon(
-                                  Icons.arrow_forward_ios_rounded,
-                                  color: isDark
-                                      ? Colors.white24
-                                      : const Color(0xFFC4C2B8),
-                                  size: 13,
-                                ),
-                              ],
-                            ),
-                            onTap: () {
-                              if (_settings.hapticEnabled) {
-                                HapticFeedback.lightImpact();
-                              }
-                              Navigator.push(
-                                context,
-                                buildSlideRoute(DetailSurahPage(
-                                  surahNumber: num,
-                                  surahName: surah['name'],
-                                  revelation: surah['revelation'] ?? '',
-                                )),
-                              );
-                            },
-                          );
-                        },
-                        separatorBuilder: (context, index) => Divider(
-                          color: isDark
-                              ? Colors.white10
-                              : const Color(0xFFE8E7E0),
-                          height: 1,
-                          indent: 80,
-                          endIndent: 20,
+                          ],
                         ),
                       ),
-          ),
-        ],
+                      InkWell(
+                        onTap: () {
+                          if (_settings.hapticEnabled) {
+                            AppHaptics.light();
+                          }
+                          final surah = _allSurah.firstWhere(
+                            (s) => s['number'] == lastSurahNum,
+                            orElse: () => {
+                              'number': lastSurahNum,
+                              'name': lastSurahName,
+                              'revelation': '',
+                            },
+                          );
+                          Navigator.push(
+                            context,
+                            buildParallaxSlideRoute(DetailSurahPage(
+                              surahNumber: lastSurahNum,
+                              surahName: lastSurahName,
+                              revelation: surah['revelation'] ?? '',
+                            )),
+                          );
+                        },
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 18, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: colorScheme.onPrimary,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            "Lanjut",
+                            style: TextStyle(
+                              color: colorScheme.primary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Tab Filter Minimalis (Surah | Tersimpan)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    InkWell(
+                      onTap: () {
+                        if (_settings.hapticEnabled) {
+                          AppHaptics.light();
+                        }
+                        setState(() => _selectedTabIndex = 0);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 8, horizontal: 4),
+                        decoration: BoxDecoration(
+                          border: _selectedTabIndex == 0
+                              ? Border(
+                                  bottom: BorderSide(
+                                    color: colorScheme.primary,
+                                    width: 2.5,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        child: Text(
+                          "Surah",
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: _selectedTabIndex == 0
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: _selectedTabIndex == 0
+                                ? colorScheme.primary
+                                : colorScheme.onSurfaceVariant
+                                    .withValues(alpha: 0.7),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 20),
+                    InkWell(
+                      onTap: () {
+                        if (_settings.hapticEnabled) {
+                          AppHaptics.light();
+                        }
+                        setState(() => _selectedTabIndex = 1);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 8, horizontal: 4),
+                        decoration: BoxDecoration(
+                          border: _selectedTabIndex == 1
+                              ? Border(
+                                  bottom: BorderSide(
+                                    color: colorScheme.primary,
+                                    width: 2.5,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        child: Text(
+                          "Tersimpan",
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: _selectedTabIndex == 1
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: _selectedTabIndex == 1
+                                ? colorScheme.primary
+                                : colorScheme.onSurfaceVariant
+                                    .withValues(alpha: 0.7),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: colorScheme.outlineVariant.withValues(alpha: 0.25),
+              ),
+            ],
+
+            // ── Daftar Surah ─────────────────────────────────────────────────
+            Expanded(
+              child: _isLoading
+                  ? Center(
+                      child: CircularProgressIndicator(
+                          color: colorScheme.primary))
+                  : _selectedTabIndex == 1 && _searchController.text.isEmpty
+                      ? savedSurahs.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 40),
+                                child: Text(
+                                  'Belum ada surah yang disimpan',
+                                  style: TextStyle(
+                                    color: colorScheme.onSurfaceVariant,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: savedSurahs.length,
+                              itemBuilder: (context, index) {
+                                final item = savedSurahs[index];
+                                final num = (item.data['number'] as int?) ?? 1;
+                                final displayName =
+                                    getIndonesianSurahName(num, item.title);
+                                final arabicName = num >= 1 && num <= 114
+                                    ? _arabicNames[num - 1]
+                                    : '';
+                                final revelation =
+                                    item.data['revelation']?.toString() ?? '';
+
+                                return ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 20, vertical: 4),
+                                  leading: SizedBox(
+                                    width: 34,
+                                    child: Center(
+                                      child: Text(
+                                        num.toString(),
+                                        style: TextStyle(
+                                          color: colorScheme.primary,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  title: Text(
+                                    displayName,
+                                    style: TextStyle(
+                                      color: colorScheme.onSurface,
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    revelation.isNotEmpty
+                                        ? revelation
+                                        : 'Surah ke-$num',
+                                    style: TextStyle(
+                                      color: colorScheme.onSurfaceVariant,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  trailing: arabicName.isNotEmpty
+                                      ? Text(
+                                          arabicName,
+                                          style: _settings.getArabicStyle(
+                                            fontSize: 20,
+                                            color: colorScheme.primary,
+                                          ),
+                                        )
+                                      : null,
+                                  onTap: () {
+                                    if (_settings.hapticEnabled) {
+                                      AppHaptics.light();
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      buildParallaxSlideRoute(DetailSurahPage(
+                                        surahNumber: num,
+                                        surahName: displayName,
+                                        revelation: revelation,
+                                      )),
+                                    );
+                                  },
+                                );
+                              },
+                              separatorBuilder: (context, index) => Divider(
+                                color: colorScheme.outlineVariant
+                                    .withValues(alpha: 0.35),
+                                height: 1,
+                                indent: 64,
+                                endIndent: 20,
+                              ),
+                            )
+                      : _filteredSurah.isEmpty
+                          ? Center(
+                              child: Text(
+                                'Surah tidak ditemukan',
+                                style: TextStyle(
+                                  color: colorScheme.onSurfaceVariant,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: _filteredSurah.length,
+                              itemBuilder: (context, index) {
+                                final surah = _filteredSurah[index];
+                                final num = (surah['number'] as int?) ?? 1;
+                                final displayName = getIndonesianSurahName(
+                                  num,
+                                  surah['name']?.toString() ?? '',
+                                );
+                                final arabicName = num >= 1 && num <= 114
+                                    ? _arabicNames[num - 1]
+                                    : '';
+
+                                return ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 20, vertical: 4),
+                                  leading: SizedBox(
+                                    width: 34,
+                                    child: Center(
+                                      child: Text(
+                                        num.toString(),
+                                        style: TextStyle(
+                                          color: colorScheme.primary,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  title: Text(
+                                    displayName,
+                                    style: TextStyle(
+                                      color: colorScheme.onSurface,
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    '${surah["revelation"]} • ${surah["numberOfAyahs"]} Ayat',
+                                    style: TextStyle(
+                                      color: colorScheme.onSurfaceVariant,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  trailing: arabicName.isNotEmpty
+                                      ? Text(
+                                          arabicName,
+                                          style: _settings.getArabicStyle(
+                                            fontSize: 20,
+                                            color: colorScheme.primary,
+                                          ),
+                                        )
+                                      : null,
+                                  onTap: () {
+                                    if (_settings.hapticEnabled) {
+                                      AppHaptics.light();
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      buildParallaxSlideRoute(DetailSurahPage(
+                                        surahNumber: num,
+                                        surahName: displayName,
+                                        revelation: surah['revelation'] ?? '',
+                                      )),
+                                    );
+                                  },
+                                );
+                              },
+                              separatorBuilder: (context, index) => Divider(
+                                color: colorScheme.outlineVariant
+                                    .withValues(alpha: 0.35),
+                                height: 1,
+                                indent: 64,
+                                endIndent: 20,
+                              ),
+                            ),
+            ),
+          ],
+        ),
       ),
     );
   }

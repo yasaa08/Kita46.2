@@ -3,6 +3,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'services/haptic_service.dart';
 
 class ArabicFontOption {
   final String key;
@@ -82,53 +83,108 @@ class AppSettings extends ChangeNotifier {
     ),
   ];
 
-  // ── Palette presets (3 Bawaan Utama) ─────────────────────────────────────────
+  // ── Ergonomic Neutral Reading Surfaces (Tidak berubah oleh warna tema) ─────
+  static const Color darkBgNeutral = Color(0xFF1A1C19);
+  static const Color darkSurfaceNeutral = Color(0xFF232621);
+  static const Color darkTextPrimary = Color(0xFFE6E8E3);
+  static const Color darkTextMuted = Color(0xFFA2A8A0);
+
+  static const Color lightBgNeutral = Color(0xFFF5F1E8);
+  static const Color lightSurfaceNeutral = Color(0xFFECE6D8);
+  static const Color lightTextPrimary = Color(0xFF24221E);
+  static const Color lightTextMuted = Color(0xFF5E5A52);
+
+  // ── 6 Palet Muted / Earthy Editorial ───────────────────────────────────────
   static const ThemeColorPalette paletteGreenSage = ThemeColorPalette(
     key: 'kita_green',
-    name: 'Green Sage',
-    description: '',
-    primary: Color(0xFFB2C8BA), // Sage Soft
-    secondary: Color(0xFF88C9A1), // Soft container
-    tertiary: Color(0xFFD4EBDC), // Pale surface tint
-    darkBg: Color(0xFF131915),
-    darkSurface: Color(0xFF1D2620),
-    lightBg: Color(0xFFF4F8F5),
-    lightSurface: Color(0xFFFFFFFF),
+    name: 'Hijau Sage',
+    description: 'Default',
+    primary: Color(0xFFA3B8AA),
+    secondary: Color(0xFF8AA192),
+    tertiary: Color(0xFFC2D1C7),
+    darkBg: darkBgNeutral,
+    darkSurface: darkSurfaceNeutral,
+    lightBg: lightBgNeutral,
+    lightSurface: lightSurfaceNeutral,
   );
 
-  static const ThemeColorPalette paletteBiruSamudra = ThemeColorPalette(
-    key: 'blue',
-    name: 'Biru Samudra',
+  static const ThemeColorPalette paletteOlive = ThemeColorPalette(
+    key: 'olive',
+    name: 'Hijau Zaitun',
     description: '',
-    primary: Color(0xFF82B1FF),
-    secondary: Color(0xFFB0C8FA),
-    tertiary: Color(0xFFD1E0FC),
-    darkBg: Color(0xFF121620),
-    darkSurface: Color(0xFF1A2130),
-    lightBg: Color(0xFFF2F6FC),
-    lightSurface: Color(0xFFFFFFFF),
+    primary: Color(0xFF9FA88E),
+    secondary: Color(0xFF879177),
+    tertiary: Color(0xFFBCC4AE),
+    darkBg: darkBgNeutral,
+    darkSurface: darkSurfaceNeutral,
+    lightBg: lightBgNeutral,
+    lightSurface: lightSurfaceNeutral,
   );
 
-  static const ThemeColorPalette paletteMarunSenja = ThemeColorPalette(
-    key: 'kita_maroon',
-    name: 'Marun Senja',
+  static const ThemeColorPalette paletteSand = ThemeColorPalette(
+    key: 'sand',
+    name: 'Kuning Pasir',
     description: '',
-    primary: Color(0xFFF28B82), // Soft crimson
-    secondary: Color(0xFFFFB74D), // Golden amber
-    tertiary: Color(0xFFFFD59E), // Warm beige
-    darkBg: Color(0xFF1A1214),
-    darkSurface: Color(0xFF261B1E),
-    lightBg: Color(0xFFFAF4F5),
-    lightSurface: Color(0xFFFFFFFF),
+    primary: Color(0xFFC2B295),
+    secondary: Color(0xFFA8987B),
+    tertiary: Color(0xFFD6CBB4),
+    darkBg: darkBgNeutral,
+    darkSurface: darkSurfaceNeutral,
+    lightBg: lightBgNeutral,
+    lightSurface: lightSurfaceNeutral,
+  );
+
+  static const ThemeColorPalette paletteSlateBlue = ThemeColorPalette(
+    key: 'slate_blue',
+    name: 'Biru',
+    description: '',
+    primary: Color(0xFF92A8B8),
+    secondary: Color(0xFF7A91A1),
+    tertiary: Color(0xFFB4C5D1),
+    darkBg: darkBgNeutral,
+    darkSurface: darkSurfaceNeutral,
+    lightBg: lightBgNeutral,
+    lightSurface: lightSurfaceNeutral,
+  );
+
+  static const ThemeColorPalette paletteClay = ThemeColorPalette(
+    key: 'clay',
+    name: 'Merah',
+    description: '',
+    primary: Color(0xFFC29B8E),
+    secondary: Color(0xFFA88276),
+    tertiary: Color(0xFFD6B8AE),
+    darkBg: darkBgNeutral,
+    darkSurface: darkSurfaceNeutral,
+    lightBg: lightBgNeutral,
+    lightSurface: lightSurfaceNeutral,
+  );
+
+  static const ThemeColorPalette paletteMonochrome = ThemeColorPalette(
+    key: 'monochrome',
+    name: 'Abu',
+    description: '',
+    primary: Color(0xFFA8ACA8),
+    secondary: Color(0xFF8E928E),
+    tertiary: Color(0xFFC4C7C4),
+    darkBg: darkBgNeutral,
+    darkSurface: darkSurfaceNeutral,
+    lightBg: lightBgNeutral,
+    lightSurface: lightSurfaceNeutral,
   );
 
   static const List<ThemeColorPalette> allPalettes = [
     paletteGreenSage,
-    paletteBiruSamudra,
-    paletteMarunSenja,
+    paletteOlive,
+    paletteSand,
+    paletteSlateBlue,
+    paletteClay,
+    paletteMonochrome,
   ];
 
   static ThemeColorPalette getPaletteByKey(String key) {
+    if (key == 'blue') return paletteSlateBlue;
+    if (key == 'kita_maroon') return paletteClay;
     for (final p in allPalettes) {
       if (p.key == key) return p;
     }
@@ -173,58 +229,38 @@ class AppSettings extends ChangeNotifier {
     return _themeMode == ThemeMode.dark;
   }
 
-  /// Theme-matched background color that changes dynamically across the app.
-  Color get bgColor {
-    if (_themeColorKey == 'system' && _systemAccentColor != null) {
-      return isDarkMode
-          ? _calculateDarkBg(_systemAccentColor!)
-          : _calculateLightBg(_systemAccentColor!);
-    }
-    if (_themeColorKey == 'custom') {
-      final col = Color(_customColorValue);
-      return isDarkMode ? _calculateDarkBg(col) : _calculateLightBg(col);
-    }
-    final palette = getPaletteByKey(_themeColorKey);
-    return isDarkMode ? palette.darkBg : palette.lightBg;
-  }
+  /// Latar bacaan selalu netral & ergonomis (tidak dipengaruhi warna tema).
+  Color get bgColor => isDarkMode ? darkBgNeutral : lightBgNeutral;
 
-  /// Theme-matched card/surface color.
-  Color get surfaceColor {
-    if (_themeColorKey == 'system' && _systemAccentColor != null) {
-      return isDarkMode
-          ? _calculateDarkSurface(_systemAccentColor!)
-          : Colors.white;
-    }
-    if (_themeColorKey == 'custom') {
-      final col = Color(_customColorValue);
-      return isDarkMode ? _calculateDarkSurface(col) : Colors.white;
-    }
-    final palette = getPaletteByKey(_themeColorKey);
-    return isDarkMode ? palette.darkSurface : palette.lightSurface;
-  }
+  /// Permukaan kartu selalu netral & ergonomis (tidak dipengaruhi warna tema).
+  Color get surfaceColor =>
+      isDarkMode ? darkSurfaceNeutral : lightSurfaceNeutral;
 
-  Color get textColor => isDarkMode ? Colors.white : const Color(0xFF16191F);
+  Color get textColor => isDarkMode ? darkTextPrimary : lightTextPrimary;
+  Color get mutedTextColor => isDarkMode ? darkTextMuted : lightTextMuted;
 
   /// Central dynamic accent color across the app (replacing static sageColor).
   Color get sageColor => activeAccentColor;
 
-  /// Primary vibrant accent color
+  /// Muted editorial accent color (for buttons, active indicators, switches, ayah markers)
   Color get activeAccentColor {
-    if (_themeColorKey == 'system') {
-      if (_systemAccentColor != null) {
-        return isDarkMode
-            ? _adjustColorForDark(_systemAccentColor!)
-            : _adjustColorForLight(_systemAccentColor!);
-      }
-      return isDarkMode ? const Color(0xFF88C9A1) : const Color(0xFF1B6B46);
+    if (_themeColorKey == 'system' && _systemAccentColor != null) {
+      return isDarkMode
+          ? _adjustColorForDark(_systemAccentColor!)
+          : _adjustColorForLight(_systemAccentColor!);
     }
     if (_themeColorKey == 'custom') {
       final base = Color(_customColorValue);
-      return isDarkMode ? _adjustColorForDark(base) : _adjustColorForLight(base);
+      return isDarkMode
+          ? _adjustColorForDark(base)
+          : _adjustColorForLight(base);
     }
     final palette = getPaletteByKey(_themeColorKey);
     return isDarkMode ? palette.primary : _adjustColorForLight(palette.primary);
   }
+
+  /// Palet aktif untuk secondary/tertiary aksen yang juga teredam
+  ThemeColorPalette get activePalette => getPaletteByKey(_themeColorKey);
 
   /// Secondary container color for badges, active chips, icon backgrounds.
   Color get containerColor {
@@ -252,30 +288,21 @@ class AppSettings extends ChangeNotifier {
     return getPaletteByKey(_themeColorKey).name;
   }
 
-  // ── Color Generators ─────────────────────────────────────────────────────────
+  // ── Muted Color Adjustments (Anti-Neon) ────────────────────────────────────
   static Color _adjustColorForDark(Color c) {
     final hsl = HSLColor.fromColor(c);
-    return hsl.withLightness(hsl.lightness.clamp(0.65, 0.82)).withSaturation(hsl.saturation.clamp(0.5, 0.9)).toColor();
+    return hsl
+        .withLightness(hsl.lightness.clamp(0.62, 0.74))
+        .withSaturation(hsl.saturation.clamp(0.04, 0.30))
+        .toColor();
   }
 
   static Color _adjustColorForLight(Color c) {
     final hsl = HSLColor.fromColor(c);
-    return hsl.withLightness(hsl.lightness.clamp(0.30, 0.45)).withSaturation(hsl.saturation.clamp(0.6, 0.95)).toColor();
-  }
-
-  static Color _calculateDarkBg(Color c) {
-    final hsl = HSLColor.fromColor(c);
-    return hsl.withSaturation(0.20).withLightness(0.08).toColor();
-  }
-
-  static Color _calculateDarkSurface(Color c) {
-    final hsl = HSLColor.fromColor(c);
-    return hsl.withSaturation(0.22).withLightness(0.13).toColor();
-  }
-
-  static Color _calculateLightBg(Color c) {
-    final hsl = HSLColor.fromColor(c);
-    return hsl.withSaturation(0.15).withLightness(0.97).toColor();
+    return hsl
+        .withLightness(hsl.lightness.clamp(0.32, 0.44))
+        .withSaturation(hsl.saturation.clamp(0.06, 0.36))
+        .toColor();
   }
 
   /// Generates the 3 overlapping circles colors for any palette or custom color
@@ -409,8 +436,7 @@ class AppSettings extends ChangeNotifier {
 
   Future<void> setHaptic(bool value) async {
     _hapticEnabled = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('hapticEnabled', value);
+    await AppHaptics.setEnabled(value);
     notifyListeners();
   }
 

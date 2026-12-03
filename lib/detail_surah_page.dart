@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'services/haptic_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'app_settings.dart';
 import 'main.dart';
 import 'widget_service.dart';
@@ -17,6 +17,7 @@ import 'murottal_audio_service.dart';
 import 'murottal_player_view.dart';
 import 'quick_access_service.dart';
 import 'utils/quran_text_helper.dart';
+import 'utils/auth_guard.dart';
 
 String _cleanAyahText(String text) {
   int end = text.length;
@@ -34,48 +35,110 @@ String _cleanAyahText(String text) {
   return text.substring(0, end);
 }
 
-List<Map<String, String>> _parseSurahJson(Map<String, String> params) {
+Map<String, dynamic> _parseSurahJson(Map<String, String> params) {
   final data = json.decode(params['response']!);
   final surahData = data[params['surahNumber']!];
   final Map<String, dynamic> textMap = surahData['text'] ?? {};
   final Map<String, dynamic> translationMap =
       surahData['translations']?['id']?['text'] ?? {};
+  final Map<String, dynamic> translationEnMap =
+      surahData['translations']?['en']?['text'] ?? {};
+  final String meaning =
+      (surahData['translations']?['id']?['name'] ?? '').toString().trim();
   int numAyahs = int.tryParse(surahData['number_of_ayah'].toString()) ?? 0;
   List<Map<String, String>> parsedVerses = [];
   for (int i = 1; i <= numAyahs; i++) {
     String key = i.toString();
+    final idTrans = (translationMap[key] ?? 'Terjemahan tidak tersedia').toString();
+    final enTrans = (translationEnMap[key] ?? '').toString().trim();
     parsedVerses.add({
       'verseNumber': key,
       'arab': _cleanAyahText(textMap[key] ?? ''),
-      'translation': translationMap[key] ?? 'Terjemahan tidak tersedia',
+      'translation': idTrans,
+      if (enTrans.isNotEmpty) 'translation_en': enTrans,
     });
   }
-  return parsedVerses;
+  return {
+    'verses': parsedVerses,
+    'meaning': meaning,
+  };
 }
 
 class DetailSurahPage extends StatefulWidget {
   final int surahNumber;
   final String surahName;
   final String revelation;
+  final int? initialAyah;
 
   const DetailSurahPage({
     super.key,
     required this.surahNumber,
     required this.surahName,
     required this.revelation,
+    this.initialAyah,
   });
 
   @override
   State<DetailSurahPage> createState() => _DetailSurahPageState();
 }
 
-class _DetailSurahPageState extends State<DetailSurahPage>
-    with SingleTickerProviderStateMixin {
-  List<Map<String, String>> _verses = [];
+class _DetailSurahPageState extends State<DetailSurahPage> {
+  late int _currentSurahNumber;
+  late String _currentSurahName;
+  late String _currentRevelation;
+  late final PageController _pageController;
+
+  final Map<int, List<Map<String, String>>> _surahVersesCache = {};
+  final Map<int, String> _surahMeaningCache = {};
+  final Set<int> _loadingSurahs = {};
+  final Map<int, ScrollController> _scrollControllers = {};
+  static const double _shifterItemWidth = 108.0;
+  int? _pendingInitialAyah;
+  final GlobalKey _targetAyahKey = GlobalKey();
+
   List<dynamic> _allSurah = [];
-  bool _isLoading = true;
   int _savedAyah = 0; // Ayah yang tersimpan di riwayat baca
   int _temporaryActiveAyah = 0; // Animasi klik sementara untuk tamu
+
+  ScrollController _getScrollController(int surahNum) {
+    return _scrollControllers.putIfAbsent(surahNum, () {
+      final ctrl = ScrollController();
+      ctrl.addListener(_onScroll);
+      return ctrl;
+    });
+  }
+
+  String _getSurahName(int surahNum) {
+    if (surahNum == _currentSurahNumber) {
+      return getIndonesianSurahName(surahNum, _currentSurahName);
+    }
+    if (_allSurah.isNotEmpty && surahNum >= 1 && surahNum <= _allSurah.length) {
+      return getIndonesianSurahName(
+        surahNum,
+        _allSurah[surahNum - 1]['name']?.toString() ?? 'Surah $surahNum',
+      );
+    }
+    return getIndonesianSurahName(surahNum, 'Surah $surahNum');
+  }
+
+  String _getSurahRevelation(int surahNum) {
+    if (surahNum == _currentSurahNumber) return _currentRevelation;
+    if (_allSurah.isNotEmpty && surahNum >= 1 && surahNum <= _allSurah.length) {
+      return _allSurah[surahNum - 1]['revelation'] ?? '';
+    }
+    return '';
+  }
+
+  int _getTotalVerses(int surahNum) {
+    if (_surahVersesCache.containsKey(surahNum)) {
+      return _surahVersesCache[surahNum]!.length;
+    }
+    if (_allSurah.isNotEmpty && surahNum >= 1 && surahNum <= _allSurah.length) {
+      final s = _allSurah[surahNum - 1];
+      return (s['numberOfAyahs'] as num?)?.toInt() ?? 0;
+    }
+    return 0;
+  }
 
   Future<void> _loadSavedLastRead() async {
     final user = FirebaseAuth.instance.currentUser;
@@ -88,7 +151,7 @@ class _DetailSurahPageState extends State<DetailSurahPage>
         if (doc.exists) {
           final lastRead = doc.data()?['last_read_surah'];
           if (lastRead != null &&
-              lastRead['number'] == widget.surahNumber &&
+              lastRead['number'] == _currentSurahNumber &&
               mounted) {
             setState(() {
               _savedAyah =
@@ -100,19 +163,12 @@ class _DetailSurahPageState extends State<DetailSurahPage>
     }
   }
 
-  Map<String, dynamic>? _cachedPrevSurah;
-  Map<String, dynamic>? _cachedNextSurah;
-
   Color get sageColor => AppSettings().sageColor;
   Color get surface => AppSettings().surfaceColor;
   Color get bg => AppSettings().bgColor;
   Color get textColor => AppSettings().textColor;
 
-  late AnimationController _floatingBarController;
-  bool _floatingBarVisible = true;
-  double _lastScrollOffset = 0;
-
-  final ScrollController _scrollController = ScrollController();
+  final ScrollController _surahTabScrollController = ScrollController();
 
   final Map<int, List<int>> _sujudTilawahVerses = {
     7: [206],
@@ -213,16 +269,20 @@ class _DetailSurahPageState extends State<DetailSurahPage>
   @override
   void initState() {
     super.initState();
+    _currentSurahNumber = widget.surahNumber;
+    _currentSurahName =
+        getIndonesianSurahName(widget.surahNumber, widget.surahName);
+    _currentRevelation = widget.revelation;
+    _pageController = PageController(initialPage: widget.surahNumber - 1);
+    if (widget.initialAyah != null && widget.initialAyah! > 1) {
+      _pendingInitialAyah = widget.initialAyah;
+      _temporaryActiveAyah = widget.initialAyah!;
+    }
+
     AppSettings().addListener(_onSettingsChange);
-    _floatingBarController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-      value: 1.0,
-    );
-    readJson();
+    _loadSurahVerses(_currentSurahNumber);
     _loadAllSurah();
     _loadSavedLastRead();
-    _scrollController.addListener(_onScroll);
   }
 
   void _onSettingsChange() {
@@ -232,31 +292,62 @@ class _DetailSurahPageState extends State<DetailSurahPage>
   @override
   void dispose() {
     AppSettings().removeListener(_onSettingsChange);
-    _floatingBarController.dispose();
-    _scrollController.removeListener(_onScroll);
-    _scrollController.dispose();
+    _pageController.dispose();
+    _surahTabScrollController.dispose();
+    for (final ctrl in _scrollControllers.values) {
+      ctrl.removeListener(_onScroll);
+      ctrl.dispose();
+    }
     super.dispose();
   }
 
   void _onScroll() {
-    final offset = _scrollController.offset;
-    final delta = offset - _lastScrollOffset;
-    _lastScrollOffset = offset;
-
-    if (delta > 8 && _floatingBarVisible) {
-      _floatingBarVisible = false;
-      _floatingBarController.reverse();
-    } else if (delta < -8 && !_floatingBarVisible) {
-      _floatingBarVisible = true;
-      _floatingBarController.forward();
-    }
-
-    if (_scrollController.hasClients &&
-        _scrollController.position.maxScrollExtent > 0 &&
-        _scrollController.position.pixels >=
-            _scrollController.position.maxScrollExtent - 80) {
+    final scrollCtrl = _getScrollController(_currentSurahNumber);
+    if (scrollCtrl.hasClients &&
+        scrollCtrl.position.maxScrollExtent > 0 &&
+        scrollCtrl.position.pixels >=
+            scrollCtrl.position.maxScrollExtent - 80) {
       StreakService().recordActivity('quran');
     }
+  }
+
+  void _scrollToActiveSurahTab({bool jump = false}) {
+    if (!_surahTabScrollController.hasClients || _allSurah.isEmpty) return;
+    final idx = (_currentSurahNumber - 1).clamp(0, _allSurah.length - 1);
+    final targetOffset = (idx * _shifterItemWidth)
+        .clamp(0.0, _surahTabScrollController.position.maxScrollExtent);
+    if (jump) {
+      _surahTabScrollController.jumpTo(targetOffset);
+    } else {
+      _surahTabScrollController.animateTo(
+        targetOffset,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _onPageChanged(int index) {
+    final surahNum = index + 1;
+    if (AppSettings().hapticEnabled) {
+      AppHaptics.selection();
+    }
+    setState(() {
+      _currentSurahNumber = surahNum;
+      if (_allSurah.isNotEmpty && index < _allSurah.length) {
+        final s = _allSurah[index] as Map<String, dynamic>;
+        _currentSurahName = getIndonesianSurahName(
+          surahNum,
+          s['name']?.toString() ?? 'Surah $surahNum',
+        );
+        _currentRevelation = s['revelation'] ?? '';
+      }
+      _savedAyah = 0;
+      _temporaryActiveAyah = 0;
+    });
+    _loadSurahVerses(surahNum);
+    _loadSavedLastRead();
+    _scrollToActiveSurahTab();
   }
 
   Future<void> _loadAllSurah() async {
@@ -265,66 +356,80 @@ class _DetailSurahPageState extends State<DetailSurahPage>
       if (mounted) {
         setState(() {
           _allSurah = json.decode(res);
-          _computeCachedSurah();
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _scrollToActiveSurahTab(jump: true);
         });
       }
     } catch (_) {}
   }
 
-  void _computeCachedSurah() {
-    if (_allSurah.isEmpty) return;
-    if (widget.surahNumber > 1) {
-      _cachedPrevSurah = _allSurah.cast<Map<String, dynamic>>().firstWhere(
-          (s) => s['number'] == widget.surahNumber - 1,
-          orElse: () => <String, dynamic>{});
+  Future<void> _loadSurahVerses(int surahNum) async {
+    if (_surahVersesCache.containsKey(surahNum) ||
+        _loadingSurahs.contains(surahNum)) {
+      return;
     }
-    if (widget.surahNumber < 114) {
-      _cachedNextSurah = _allSurah.cast<Map<String, dynamic>>().firstWhere(
-          (s) => s['number'] == widget.surahNumber + 1,
-          orElse: () => <String, dynamic>{});
-    }
-  }
-
-  Future<void> readJson() async {
+    _loadingSurahs.add(surahNum);
     try {
-      final String response = await rootBundle
-          .loadString('assets/surah/${widget.surahNumber}.json');
+      final String response =
+          await rootBundle.loadString('assets/surah/$surahNum.json');
 
-      List<Map<String, String>> parsedVerses = await compute(
+      final parsed = await compute(
         _parseSurahJson,
         {
           'response': response,
-          'surahNumber': widget.surahNumber.toString(),
+          'surahNumber': surahNum.toString(),
         },
       );
+      final List<Map<String, String>> parsedVerses =
+          (parsed['verses'] as List).cast<Map<String, String>>();
+      final String meaning = (parsed['meaning'] ?? '').toString();
 
       if (mounted) {
         setState(() {
-          _verses = parsedVerses;
-          _isLoading = false;
+          _surahVersesCache[surahNum] = parsedVerses;
+          if (meaning.isNotEmpty) {
+            _surahMeaningCache[surahNum] = meaning;
+          }
+          _loadingSurahs.remove(surahNum);
         });
+        if (surahNum == widget.surahNumber && _pendingInitialAyah != null) {
+          final target = _pendingInitialAyah!;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              _scrollToInitialAyah(surahNum, target);
+            }
+          });
+        }
       }
     } catch (e) {
-      debugPrint("Error reading surah JSON: $e");
-      if (mounted) setState(() => _isLoading = false);
+      debugPrint("Error reading surah $surahNum JSON: $e");
+      if (mounted) {
+        setState(() {
+          _loadingSurahs.remove(surahNum);
+        });
+      }
     }
   }
 
-  Future<bool> _saveLastRead(int ayahNumber) async {
+  Future<bool> _saveLastRead(int ayahNumber,
+      {int? surahNumber, String? surahName}) async {
     StreakService().recordActivity('quran');
+    final sNum = surahNumber ?? _currentSurahNumber;
+    final sName = surahName ?? _currentSurahName;
     final user = FirebaseAuth.instance.currentUser;
     if (user != null && !user.isAnonymous) {
       try {
         await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
           'last_read_surah': {
-            'name': widget.surahName,
-            'number': widget.surahNumber,
+            'name': sName,
+            'number': sNum,
             'ayah': ayahNumber,
           }
         }, SetOptions(merge: true));
         WidgetService.updateWidget(
-          surahName: widget.surahName,
-          surahNumber: widget.surahNumber.toString(),
+          surahName: sName,
+          surahNumber: sNum.toString(),
           ayahNumber: ayahNumber.toString(),
         );
         if (mounted) {
@@ -340,58 +445,81 @@ class _DetailSurahPageState extends State<DetailSurahPage>
     return false;
   }
 
-  Map<String, dynamic>? get _prevSurah => _cachedPrevSurah;
+  void _goToSurah(Map<String, dynamic> surah) {
+    if (AppSettings().hapticEnabled) AppHaptics.light();
+    final targetNum = surah['number'] as int? ?? 1;
+    final targetIndex = targetNum - 1;
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(targetIndex);
+    }
+  }
 
-  Map<String, dynamic>? get _nextSurah => _cachedNextSurah;
+  Future<void> _scrollToInitialAyah(int surahNum, int targetAyah) async {
+    final verses = _surahVersesCache[surahNum];
+    if (verses == null || verses.isEmpty || !mounted) return;
+    final clamped = targetAyah.clamp(1, verses.length);
+    final scrollCtrl = _getScrollController(surahNum);
 
-  void _goToSurah(Map<String, dynamic> surah, {bool isNext = true}) {
-    if (AppSettings().hapticEnabled) HapticFeedback.lightImpact();
-    
-    // Gunakan custom PageRoute agar transisi tidak glitchy
-    Navigator.pushReplacement(
-      context,
-      PageRouteBuilder(
-        pageBuilder: (_, __, ___) => DetailSurahPage(
-          surahNumber: surah['number'],
-          surahName: surah['name'],
-          revelation: surah['revelation'] ?? '',
-        ),
-        transitionDuration: const Duration(milliseconds: 400),
-        transitionsBuilder: (_, animation, secondaryAnimation, child) {
-          return FadeTransition(
-            opacity: animation,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: Offset(isNext ? 0.05 : -0.05, 0.0),
-                end: Offset.zero,
-              ).animate(CurvedAnimation(
-                parent: animation,
-                curve: Curves.easeOutCubic,
-              )),
-              child: child,
-            ),
-          );
-        },
-      ),
-    );
+    // Hitung rasio posisi berbobot berdasarkan panjang teks Arab + terjemahan
+    double weightBefore = 0;
+    double totalWeight = 0;
+    for (int i = 0; i < verses.length; i++) {
+      final w = (verses[i]['arab']?.length ?? 40) * 1.4 +
+          (verses[i]['translation']?.length ?? 60) * 0.8 +
+          80.0;
+      if (i < clamped - 1) weightBefore += w;
+      totalWeight += w;
+    }
+    final double ratio =
+        totalWeight > 0 ? (weightBefore / totalWeight).clamp(0.0, 1.0) : 0.0;
+
+    for (int attempt = 0; attempt < 8; attempt++) {
+      if (!mounted) return;
+      if (_targetAyahKey.currentContext != null) {
+        await Scrollable.ensureVisible(
+          _targetAyahKey.currentContext!,
+          alignment: 0.08,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutCubic,
+        );
+        if (mounted) {
+          setState(() {
+            _temporaryActiveAyah = clamped;
+            _pendingInitialAyah = null;
+          });
+        }
+        return;
+      }
+
+      if (scrollCtrl.hasClients) {
+        final maxExtent = scrollCtrl.position.maxScrollExtent;
+        if (maxExtent > 0) {
+          final targetOffset = (ratio * maxExtent).clamp(0.0, maxExtent);
+          scrollCtrl.jumpTo(targetOffset);
+        }
+      }
+      await Future.delayed(const Duration(milliseconds: 80));
+    }
   }
 
   void _jumpToAyah(int targetAyah) {
-    if (_verses.isEmpty) return;
-    final clamped = targetAyah.clamp(1, _verses.length);
+    final verses = _surahVersesCache[_currentSurahNumber];
+    if (verses == null || verses.isEmpty) return;
+    final clamped = targetAyah.clamp(1, verses.length);
 
-    if (_scrollController.hasClients) {
-      final maxScroll = _scrollController.position.maxScrollExtent;
-      final progress = (clamped - 1) / _verses.length;
+    final scrollCtrl = _getScrollController(_currentSurahNumber);
+    if (scrollCtrl.hasClients) {
+      final maxScroll = scrollCtrl.position.maxScrollExtent;
+      final progress = (clamped - 1) / verses.length;
       final targetOffset = (progress * maxScroll).clamp(0.0, maxScroll);
 
-      _scrollController.animateTo(
+      scrollCtrl.animateTo(
         targetOffset,
         duration: const Duration(milliseconds: 600),
         curve: Curves.easeInOutCubic,
       );
     }
-    showTopNotification(context, "${widget.surahName} Ayat $clamped");
+    showTopNotification(context, "$_currentSurahName Ayat $clamped");
   }
 
   void _showQuickDisplaySettings(BuildContext context) {
@@ -464,7 +592,7 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                       inactiveColor: sageColor.withOpacity(0.2),
                       onChanged: (val) async {
                         if (settings.hapticEnabled) {
-                          HapticFeedback.selectionClick();
+                          AppHaptics.selection();
                         }
                         await settings.setArabicFontSize(val);
                       },
@@ -503,7 +631,7 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                               ),
                               onSelected: (_) async {
                                 if (settings.hapticEnabled) {
-                                  HapticFeedback.selectionClick();
+                                  AppHaptics.selection();
                                 }
                                 await settings.setArabicFontFamily(f.key);
                               },
@@ -515,29 +643,19 @@ class _DetailSurahPageState extends State<DetailSurahPage>
 
                     const SizedBox(height: 16),
 
-                    // Switch Terjemahan
-                    // Toggle Terjemahan
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: surface,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
+                    // 1. Toggle Terjemahan
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              Icon(Icons.translate_rounded,
-                                  color: sageColor, size: 18),
-                              const SizedBox(width: 10),
-                              Text(
-                                "Tampilkan Terjemahan",
-                                style: TextStyle(
-                                    color: textColor, fontSize: 13),
-                              ),
-                            ],
+                          Text(
+                            "Tampilkan Terjemahan",
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                           Switch(
                             value: settings.showTranslation,
@@ -549,30 +667,24 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                         ],
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    Divider(
+                      color: textColor.withValues(alpha: 0.08),
+                      height: 1,
+                    ),
 
-                    // Toggle Teks Latin
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: surface,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
+                    // 2. Toggle Teks Latin
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              Icon(Icons.menu_book_rounded,
-                                  color: sageColor, size: 18),
-                              const SizedBox(width: 10),
-                              Text(
-                                "Tampilkan Teks Latin",
-                                style: TextStyle(
-                                    color: textColor, fontSize: 13),
-                              ),
-                            ],
+                          Text(
+                            "Tampilkan Teks Latin",
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                           Switch(
                             value: settings.showLatin,
@@ -584,30 +696,24 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                         ],
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    Divider(
+                      color: textColor.withValues(alpha: 0.08),
+                      height: 1,
+                    ),
 
-                    // Toggle Tajwid Berwarna
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: surface,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
+                    // 3. Toggle Tajwid Berwarna
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              Icon(Icons.palette_outlined,
-                                  color: sageColor, size: 18),
-                              const SizedBox(width: 10),
-                              Text(
-                                "Tajwid Berwarna",
-                                style: TextStyle(
-                                    color: textColor, fontSize: 13),
-                              ),
-                            ],
+                          Text(
+                            "Tajwid Berwarna",
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                           Switch(
                             value: settings.showTajwid,
@@ -630,13 +736,20 @@ class _DetailSurahPageState extends State<DetailSurahPage>
     );
   }
 
-  void _showAyahActionSheet(BuildContext context, Map<String, String> verse) {
-    if (AppSettings().hapticEnabled) HapticFeedback.selectionClick();
+  void _showAyahActionSheet(BuildContext context, Map<String, String> verse,
+      {int? surahNumber, String? surahName, String? revelation}) {
+    if (AppSettings().hapticEnabled) AppHaptics.selection();
     final verseNumber = verse['verseNumber']!;
     final arabText = verse['arab'] ?? '';
     final translationText = verse['translation'] ?? '';
     final quickAccess = QuickAccessService();
-    final surahId = 'surah_${widget.surahNumber}';
+    final sNum = surahNumber ?? _currentSurahNumber;
+    final sName = surahName ?? _currentSurahName;
+    final sRev = revelation ?? _currentRevelation;
+    final surahId = 'surah_$sNum';
+    final ayahNum = int.tryParse(verseNumber) ?? 1;
+    final isBookmarked = (_currentSurahNumber == sNum) &&
+        (_savedAyah == ayahNum || _temporaryActiveAyah == ayahNum);
 
     showModalBottomSheet(
       context: context,
@@ -675,30 +788,21 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                     // Header
                     Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: sageColor.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(Icons.more_horiz_rounded,
-                              color: sageColor, size: 20),
-                        ),
-                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                "Opsi Ayat $verseNumber",
+                                "Ayat $verseNumber",
                                 style: TextStyle(
-                                  fontSize: 16,
+                                  fontSize: 17,
                                   fontWeight: FontWeight.bold,
                                   color: textColor,
                                 ),
                               ),
+                              const SizedBox(height: 2),
                               Text(
-                                "${widget.surahName} • ${widget.revelation}",
+                                "$sName • $sRev",
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: textColor.withValues(alpha: 0.6),
@@ -714,68 +818,113 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                         ),
                       ],
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 12),
 
-                    // Option 1: Quick Access
+                    // Option 1: Bookmark / Terakhir Dibaca
+                    _buildAyahMenuTile(
+                      icon: isBookmarked
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_border_rounded,
+                      iconColor: sageColor,
+                      title: isBookmarked ? "Terakhir Dibaca" : "Tandai Terakhir Dibaca",
+                      subtitle: isBookmarked
+                          ? "Tersimpan sebagai bacaan terakhir"
+                          : "Simpan progres baca di ayat ini",
+                      onTap: () async {
+                        Navigator.pop(sheetContext);
+                        if (AppSettings().hapticEnabled) {
+                          AppHaptics.light();
+                        }
+                        final user = FirebaseAuth.instance.currentUser;
+                        final isGuest = user == null || user.isAnonymous;
+
+                        if (isGuest) {
+                          setState(() {
+                            _temporaryActiveAyah = ayahNum;
+                          });
+                          showTopNotification(context, "login dulu ya",
+                              bgColor: Colors.orangeAccent);
+                          await Future.delayed(
+                              const Duration(milliseconds: 650));
+                          if (mounted) {
+                            setState(() {
+                              if (_temporaryActiveAyah == ayahNum) {
+                                _temporaryActiveAyah = 0;
+                              }
+                            });
+                          }
+                        } else {
+                          bool saved = await _saveLastRead(ayahNum,
+                              surahNumber: sNum, surahName: sName);
+                          if (mounted) {
+                            if (saved) {
+                              showTopNotification(context,
+                                  "Tersimpan: $sName Ayat $verseNumber");
+                            } else {
+                              showTopNotification(
+                                  context, "login dulu ya",
+                                  bgColor: Colors.orangeAccent);
+                            }
+                          }
+                        }
+                      },
+                    ),
+                    Divider(color: textColor.withValues(alpha: 0.08), height: 1),
+
+                    // Option 2: Quick Access
                     _buildAyahMenuTile(
                       icon: isPinned
                           ? Icons.star_rounded
                           : Icons.star_border_rounded,
                       iconColor: sageColor,
-                      title: "Quick Access",
+                      title: "Akses Cepat",
                       subtitle: isPinned
-                          ? "Tersemat di Beranda Quick Access (Ketuk untuk lepas)"
-                          : "Sematkan ${widget.surahName} ke Beranda Quick Access",
+                          ? "Disematkan • Ketuk untuk lepas"
+                          : "Tambah ke Akses Cepat",
                       onTap: () async {
                         Navigator.pop(sheetContext);
-                        final user = FirebaseAuth.instance.currentUser;
-                        if (user == null || user.isAnonymous) {
-                          showTopNotification(context, "login dulu ya",
-                              bgColor: Colors.orangeAccent);
-                          return;
-                        }
+                        if (!AuthGuard.requireLogin(context)) return;
 
                         if (isPinned) {
                           await quickAccess.removeItem(surahId);
                           if (context.mounted) {
                             showTopNotification(
-                                context, "${widget.surahName} dilepas dari Quick Access");
+                                context, "$sName dilepas dari Akses Cepat");
                           }
                         } else {
                           await quickAccess.addItem(QuickAccessItem(
                             id: surahId,
-                            title: widget.surahName,
+                            title: sName,
                             type: 'surah',
                             data: {
-                              'number': widget.surahNumber,
-                              'name': widget.surahName,
-                              'revelation': widget.revelation,
+                              'number': sNum,
+                              'name': sName,
+                              'revelation': sRev,
                             },
                           ));
                           if (context.mounted) {
                             showTopNotification(context,
-                                "${widget.surahName} ditambahkan ke Quick Access!");
+                                "$sName ditambahkan ke Akses Cepat!");
                           }
                         }
                       },
                     ),
-                    const SizedBox(height: 10),
+                    Divider(color: textColor.withValues(alpha: 0.08), height: 1),
 
-                    // Option 2: Putar Audio (Mode Murottal)
+                    // Option 3: Putar Audio (Mode Murottal)
                     _buildAyahMenuTile(
                       icon: Icons.play_circle_fill_rounded,
                       iconColor: sageColor,
-                      title: "Putar Audio (Mode Murottal)",
-                      subtitle:
-                          "Putar mulai ayat $verseNumber & beralih ke mode murottal",
+                      title: "Murottal",
+                      subtitle: "Putar murottal dari ayat ini",
                       onTap: () {
                         Navigator.pop(sheetContext);
                         if (AppSettings().hapticEnabled) {
-                          HapticFeedback.lightImpact();
+                          AppHaptics.light();
                         }
                         MurottalAudioService().playSurah(
-                          surahNumber: widget.surahNumber,
-                          surahName: widget.surahName,
+                          surahNumber: sNum,
+                          surahName: sName,
                           initialAyah: int.parse(verseNumber),
                         );
                         Navigator.push(
@@ -801,25 +950,24 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                         );
                       },
                     ),
-                    const SizedBox(height: 10),
+                    Divider(color: textColor.withValues(alpha: 0.08), height: 1),
 
-                    // Option 3: Bagikan Ayat (Strava-style card)
+                    // Option 4: Bagikan Ayat
                     _buildAyahMenuTile(
                       icon: Icons.share_rounded,
                       iconColor: sageColor,
                       title: "Bagikan Ayat",
-                      subtitle:
-                          "Buat kartu gambar ayat estetik ala Strava atau stiker transparan",
+                      subtitle: "Bagikan sebagai gambar atau teks",
                       onTap: () {
                         Navigator.pop(sheetContext);
                         if (AppSettings().hapticEnabled) {
-                          HapticFeedback.lightImpact();
+                          AppHaptics.light();
                         }
                         ShareAyahSheet.show(
                           context,
-                          surahNumber: widget.surahNumber,
-                          surahName: widget.surahName,
-                          revelation: widget.revelation,
+                          surahNumber: sNum,
+                          surahName: sName,
+                          revelation: sRev,
                           verseNumber: verseNumber,
                           arabText: arabText,
                           translationText: translationText,
@@ -846,26 +994,12 @@ class _DetailSurahPageState extends State<DetailSurahPage>
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: textColor.withValues(alpha: 0.06),
-          ),
-        ),
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
         child: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: iconColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: iconColor, size: 22),
-            ),
+            Icon(icon, color: iconColor, size: 22),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -874,8 +1008,8 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                   Text(
                     title,
                     style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
                       color: textColor,
                     ),
                   ),
@@ -883,17 +1017,12 @@ class _DetailSurahPageState extends State<DetailSurahPage>
                   Text(
                     subtitle,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12,
                       color: textColor.withValues(alpha: 0.6),
                     ),
                   ),
                 ],
               ),
-            ),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: textColor.withValues(alpha: 0.3),
-              size: 20,
             ),
           ],
         ),
@@ -901,473 +1030,500 @@ class _DetailSurahPageState extends State<DetailSurahPage>
     );
   }
 
+  Widget _buildSurahShifter(ColorScheme colorScheme) {
+    if (_allSurah.isEmpty) {
+      return Center(
+        child: Text(
+          _currentSurahName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: textColor,
+          ),
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final sidePadding =
+            ((constraints.maxWidth - _shifterItemWidth) / 2).clamp(0.0, 200.0);
+
+        return ShaderMask(
+          shaderCallback: (rect) => const LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              Colors.transparent,
+              Colors.white,
+              Colors.white,
+              Colors.transparent,
+            ],
+            stops: [0.0, 0.14, 0.86, 1.0],
+          ).createShader(rect),
+          blendMode: BlendMode.dstIn,
+          child: ListView.builder(
+            controller: _surahTabScrollController,
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: EdgeInsets.symmetric(horizontal: sidePadding),
+            itemExtent: _shifterItemWidth,
+            itemCount: _allSurah.length,
+            itemBuilder: (context, index) {
+              final surah = _allSurah[index] as Map<String, dynamic>;
+              final num = surah['number'] as int? ?? (index + 1);
+              final isSelected = num == _currentSurahNumber;
+              final displayName = getIndonesianSurahName(
+                num,
+                surah['name']?.toString() ?? '',
+              );
+
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  if (!isSelected) {
+                    if (AppSettings().hapticEnabled) {
+                      AppHaptics.selection();
+                    }
+                    final targetPage = num - 1;
+                    if (_pageController.hasClients) {
+                      _pageController.animateToPage(
+                        targetPage,
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  }
+                },
+                child: Center(
+                  child: AnimatedScale(
+                    scale: isSelected ? 1.08 : 0.88,
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeOutCubic,
+                    child: AnimatedOpacity(
+                      opacity: isSelected ? 1.0 : 0.45,
+                      duration: const Duration(milliseconds: 250),
+                      curve: Curves.easeOutCubic,
+                      child: AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeOutCubic,
+                        style: TextStyle(
+                          fontSize: isSelected ? 15.5 : 13.5,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                          letterSpacing: isSelected ? -0.2 : 0.0,
+                          color: isSelected
+                              ? textColor
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                        child: Text(
+                          displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = AppSettings();
     final arabFontSize = settings.arabicFontSize;
-
-    final prev = _prevSurah;
-    final next = _nextSurah;
+    final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
-        title: Text(widget.surahName,
-            style: TextStyle(fontWeight: FontWeight.w500, fontSize: 18, color: textColor)),
+        automaticallyImplyLeading: false,
+        titleSpacing: 0,
         backgroundColor: bg,
         foregroundColor: textColor,
         surfaceTintColor: Colors.transparent,
-        centerTitle: true,
-        iconTheme: IconThemeData(color: textColor),
-        actions: [
-          IconButton(
-            tooltip: 'Mode Mushaf (Buku)',
-            icon: Icon(Icons.menu_book_rounded, color: textColor),
-            onPressed: () {
-              if (settings.hapticEnabled) HapticFeedback.lightImpact();
-              Navigator.push(
-                context,
-                buildSlideRoute(MushafPageView(
-                  surahNumber: widget.surahNumber,
-                  surahName: widget.surahName,
-                  revelation: widget.revelation,
-                )),
-              );
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          // ── Daftar Ayat ────────────────────────────────────────────
-          _isLoading
-              ? Center(child: CircularProgressIndicator(color: sageColor))
-              : ListView.builder(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.only(bottom: 140),
-                  // Optimasi performa
-                  addAutomaticKeepAlives: false,
-                  addRepaintBoundaries: true,
-                  cacheExtent: 300,
-                  itemCount: _verses.length + 2,
-                  itemBuilder: (context, index) {
-                    // Header Surah
-                    if (index == 0) {
-                      return Container(
-                        margin: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 16),
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 32, horizontal: 24),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              surface,
-                              sageColor.withOpacity(0.08),
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(28),
-                        ),
-                        child: Column(
-                          children: [
-                            Text(widget.surahName,
-                                style: TextStyle(
-                                    fontSize: 28,
-                                    color: sageColor,
-                                    fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 8),
-                            Text(
-                                'Surah ke-${widget.surahNumber} • ${widget.revelation}',
-                                style: TextStyle(
-                                    color: settings.isDarkMode
-                                        ? Colors.white54
-                                        : const Color(0xFF5A5F56),
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500)),
-                          ],
-                        ),
-                      ).animate().fadeIn(duration: 400.ms).slideY(begin: -0.1);
-                    }
-
-                    // Bismillah
-                    if (index == 1) {
-                      if (widget.surahNumber == 1 || widget.surahNumber == 9) {
-                        return const SizedBox(height: 8);
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8, bottom: 24),
-                        child: Center(
-                          child: Text("بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيم",
-                              style: settings.getArabicStyle(
-                                  fontSize: 26,
-                                  color: sageColor,
-                                  height: 2.0)),
-                        ),
-                      );
-                    }
-
-                    // Ayat
-                    final verse = _verses[index - 2];
-                    final verseNumber = verse['verseNumber']!;
-                    final ayahNum = int.parse(verseNumber);
-                    final isBookmarked = _savedAyah == ayahNum || _temporaryActiveAyah == ayahNum;
-
-                    return RepaintBoundary(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 16),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      CircleAvatar(
-                                        backgroundColor: settings.containerColor,
-                                        radius: 18,
-                                        child: Text(verseNumber,
-                                            style: TextStyle(
-                                                color: sageColor,
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold)),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      IconButton(
-                                        icon: Icon(
-                                          isBookmarked
-                                              ? Icons.bookmark_rounded
-                                              : Icons.bookmark_border_rounded,
-                                          color: isBookmarked
-                                              ? sageColor
-                                              : (settings.isDarkMode
-                                                  ? Colors.white30
-                                                  : const Color(0xFF8E9288)),
-                                          size: 24,
-                                        ),
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: () async {
-                                          if (AppSettings().hapticEnabled) {
-                                            HapticFeedback.lightImpact();
-                                          }
-                                          final user =
-                                              FirebaseAuth.instance.currentUser;
-                                          final isGuest =
-                                              user == null || user.isAnonymous;
-
-                                          if (isGuest) {
-                                            // Tamu: Nyalakan sebentar jadi sage, tampilkan notifikasi "login dulu ya", lalu matikan lagi
-                                            setState(() {
-                                              _temporaryActiveAyah = ayahNum;
-                                            });
-                                            showTopNotification(
-                                                context, "login dulu ya",
-                                                bgColor: Colors.orangeAccent);
-                                            await Future.delayed(
-                                                const Duration(milliseconds: 650));
-                                            if (mounted) {
-                                              setState(() {
-                                                if (_temporaryActiveAyah ==
-                                                    ayahNum) {
-                                                  _temporaryActiveAyah = 0;
-                                                }
-                                              });
-                                            }
-                                          } else {
-                                            bool saved =
-                                                await _saveLastRead(ayahNum);
-                                            if (mounted) {
-                                              if (saved) {
-                                                showTopNotification(context,
-                                                    "Tersimpan: ${widget.surahName} Ayat $verseNumber");
-                                              } else {
-                                                showTopNotification(
-                                                    context, "login dulu ya",
-                                                    bgColor: Colors.orangeAccent);
-                                              }
-                                            }
-                                          }
-                                        },
-                                        tooltip: 'Simpan Ayat',
-                                      ),
-                                      IconButton(
-                                        icon: Icon(
-                                          Icons.more_vert_rounded,
-                                          color: settings.isDarkMode
-                                              ? Colors.white30
-                                              : const Color(0xFF8E9288),
-                                          size: 22,
-                                        ),
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: () {
-                                          _showAyahActionSheet(context, verse);
-                                        },
-                                        tooltip: 'Opsi Ayat',
-                                      ),
-                                      if (_isSujudTilawah(widget.surahNumber, ayahNum)) ...[
-                                        const SizedBox(height: 6),
-                                        InkWell(
-                                          onTap: () {
-                                            if (AppSettings().hapticEnabled) {
-                                              HapticFeedback.lightImpact();
-                                            }
-                                            _showSujudTilawahDialog(context);
-                                          },
-                                          borderRadius: BorderRadius.circular(8),
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(4.0),
-                                            child: Column(
-                                              children: [
-                                                Icon(
-                                                    Icons.accessibility_new_rounded,
-                                                    color: sageColor,
-                                                    size: 22),
-                                                const SizedBox(height: 2),
-                                                Text(
-                                                  'Sujud',
-                                                  style: TextStyle(
-                                                    color: sageColor,
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                  const SizedBox(width: 16),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                                      children: [
-                                        // 1. Teks Arab (Standar atau Tajwid Berwarna)
-                                        settings.showTajwid
-                                            ? Text.rich(
-                                                TajweedHighlighter.highlight(
-                                                  verse['arab']!,
-                                                  baseStyle: settings.getArabicStyle(
-                                                    fontSize: arabFontSize,
-                                                    color: textColor,
-                                                    height: 1.9,
-                                                  ),
-                                                  context: context,
-                                                ),
-                                                textAlign: TextAlign.right,
-                                              )
-                                            : Text(
-                                                verse['arab']!,
-                                                textAlign: TextAlign.right,
-                                                style: settings.getArabicStyle(
-                                                    fontSize: arabFontSize,
-                                                    color: textColor,
-                                                    height: 1.9),
-                                              ),
-
-                                        // 2. Teks Latin (Transliterasi)
-                                        if (settings.showLatin) ...[
-                                          const SizedBox(height: 10),
-                                          Text(
-                                            QuranTransliterator.toLatin(verse['arab']!),
-                                            style: TextStyle(
-                                              fontSize: 13.5,
-                                              color: sageColor,
-                                              fontStyle: FontStyle.italic,
-                                              fontWeight: FontWeight.w500,
-                                              height: 1.5,
-                                            ),
-                                          ),
-                                        ],
-
-                                        // 3. Terjemahan
-                                        if (settings.showTranslation) ...[
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            verse['translation']!,
-                                            style: TextStyle(
-                                                fontSize: 14,
-                                                color: settings.isDarkMode
-                                                    ? Colors.white70
-                                                    : const Color(0xFF333830),
-                                                fontWeight: FontWeight.w400,
-                                                height: 1.55),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Divider(
-                              color: settings.isDarkMode
-                                  ? Colors.white10
-                                  : const Color(0xFFE8E7E0),
-                              height: 1,
-                              thickness: 1,
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-
-          // ── Floating Navigation Bar ────────────────────────────────
-          Positioned(
-            bottom: 20,
-            left: 20,
-            right: 20,
-            child: AnimatedBuilder(
-              animation: _floatingBarController,
-              builder: (_, child) {
-                // Efek Bounce dan Scale
-                final springVal = Curves.elasticOut.transform(
-                    _floatingBarController.value);
-                final clamped = springVal.clamp(0.0, 1.2);
-                
-                return Transform.translate(
-                  offset: Offset(0, 100 * (1 - clamped)),
-                  child: Opacity(
-                    opacity: _floatingBarController.value.clamp(0.0, 1.0),
-                    child: Transform.scale(
-                      scale: 0.8 + (0.2 * clamped),
-                      child: child,
-                    ),
-                  ),
-                );
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: (settings.isDarkMode ? const Color(0xFF2A2D27) : Colors.white).withOpacity(0.97),
-                  borderRadius: BorderRadius.circular(100),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (settings.isDarkMode ? Colors.black : Colors.black26).withOpacity(0.2),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                  border: Border.all(color: textColor.withOpacity(0.08), width: 1),
-                ),
-                child: Row(
-                  children: [
-                    // Prev Button
-                    if (prev != null && prev.isNotEmpty)
-                      _FloatingNavBtn(
-                        icon: Icons.arrow_back_ios_rounded,
-                        label: prev['name'] ?? '',
-                        onTap: () => _goToSurah(prev, isNext: false),
-                        sageColor: sageColor,
-                        textColor: textColor,
-                        align: CrossAxisAlignment.start,
-                      )
-                    else
-                      const Expanded(child: SizedBox()),
-
-                    // Divider Center
-                    Container(
-                      width: 1.5,
-                      height: 24,
-                      color: textColor.withOpacity(0.1),
-                    ),
-
-                    // Next Button
-                    if (next != null && next.isNotEmpty)
-                      _FloatingNavBtn(
-                        icon: Icons.arrow_forward_ios_rounded,
-                        label: next['name'] ?? '',
-                        onTap: () => _goToSurah(next, isNext: true),
-                        sageColor: sageColor,
-                        textColor: textColor,
-                        align: CrossAxisAlignment.end,
-                      )
-                    else
-                      const Expanded(child: SizedBox()),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // ── Assistive Touch Floating Overlay ────────────────────────
-          if (!_isLoading)
-            QuranAssistiveTouch(
-              scrollController: _scrollController,
-              surahNumber: widget.surahNumber,
-              surahName: widget.surahName,
-              revelation: widget.revelation,
-              totalVerses: _verses.length,
-              allSurahList: _allSurah,
-              onJumpToAyah: _jumpToAyah,
-              onJumpToSurah: (surah) => _goToSurah(surah),
-              onOpenDisplaySettings: () => _showQuickDisplaySettings(context),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FloatingNavBtn extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final Color sageColor;
-  final Color textColor;
-  final CrossAxisAlignment align;
-
-  const _FloatingNavBtn({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    required this.sageColor,
-    required this.textColor,
-    required this.align,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isLeft = align == CrossAxisAlignment.start;
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(100),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        title: SizedBox(
+          height: kToolbarHeight,
           child: Row(
-            mainAxisAlignment: isLeft
-                ? MainAxisAlignment.start
-                : MainAxisAlignment.end,
             children: [
-              if (isLeft) Icon(icon, color: sageColor, size: 16),
-              if (isLeft) const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      color: textColor,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600),
+              IconButton(
+                tooltip: 'Kembali',
+                icon: Icon(
+                  Icons.arrow_back_rounded,
+                  color: textColor,
+                  size: 22,
                 ),
+                onPressed: () {
+                  if (settings.hapticEnabled) AppHaptics.light();
+                  Navigator.pop(context);
+                },
               ),
-              if (!isLeft) const SizedBox(width: 8),
-              if (!isLeft) Icon(icon, color: sageColor, size: 16),
+              Expanded(
+                child: _buildSurahShifter(colorScheme),
+              ),
+              IconButton(
+                tooltip: 'Mode Mushaf (Buku)',
+                icon: Icon(Icons.menu_book_rounded, color: textColor),
+                onPressed: () {
+                  if (settings.hapticEnabled) AppHaptics.light();
+                  Navigator.pushReplacement(
+                    context,
+                    PageRouteBuilder(
+                      pageBuilder: (context, animation, secondaryAnimation) =>
+                          MushafPageView(
+                        surahNumber: _currentSurahNumber,
+                        surahName: _currentSurahName,
+                        revelation: _currentRevelation,
+                      ),
+                      transitionDuration: const Duration(milliseconds: 150),
+                      transitionsBuilder:
+                          (context, animation, secondaryAnimation, child) {
+                        return FadeTransition(opacity: animation, child: child);
+                      },
+                    ),
+                  );
+                },
+              ),
             ],
           ),
         ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(
+            height: 1,
+            thickness: 0.8,
+            color: colorScheme.outlineVariant.withValues(alpha: 0.2),
+          ),
+        ),
+      ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              // ── Konten Ayat (PageView Swipe Horizontal Antar-Surah) ──────
+              PageView.builder(
+                controller: _pageController,
+                itemCount: 114,
+                allowImplicitScrolling: false,
+                onPageChanged: _onPageChanged,
+                itemBuilder: (context, pageIndex) {
+                  final surahNum = pageIndex + 1;
+                  final verses = _surahVersesCache[surahNum];
+
+                  if (verses == null) {
+                    _loadSurahVerses(surahNum);
+                    return Center(
+                      child: CircularProgressIndicator(color: sageColor),
+                    );
+                  }
+
+                  final hasBismillah = surahNum != 1 && surahNum != 9;
+                  final scrollCtrl = _getScrollController(surahNum);
+                  final revelation = _getSurahRevelation(surahNum);
+                  final ayahCount = _getTotalVerses(surahNum);
+                  final meaning = _surahMeaningCache[surahNum] ?? '';
+                  final metaLine = [
+                    if (revelation.isNotEmpty) revelation,
+                    '$ayahCount Ayat',
+                    if (meaning.isNotEmpty) meaning,
+                  ].join(' • ');
+
+                  return ListView.builder(
+                    controller: scrollCtrl,
+                    padding: const EdgeInsets.only(bottom: 110, top: 8),
+                    addAutomaticKeepAlives: false,
+                    addRepaintBoundaries: true,
+                    cacheExtent: 600,
+                    itemCount: verses.length + 1,
+                    itemBuilder: (context, index) {
+                      // Item 0: Keterangan surah satu baris polos (ikut tergulung saat scroll) + Basmalah
+                      if (index == 0) {
+                        return Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            20,
+                            8,
+                            20,
+                            hasBismillah ? 18 : 12,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                metaLine,
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: colorScheme.onSurfaceVariant
+                                      .withValues(alpha: 0.65),
+                                ),
+                              ),
+                              if (hasBismillah) ...[
+                                const SizedBox(height: 16),
+                                Text(
+                                  "بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيم",
+                                  textAlign: TextAlign.center,
+                                  style: settings.getArabicStyle(
+                                    fontSize: 26,
+                                    color: sageColor,
+                                    height: 2.0,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+                      }
+
+                      final verseIndex = index - 1;
+                      final verse = verses[verseIndex];
+                      final verseNumber = verse['verseNumber']!;
+                      final ayahNum = int.parse(verseNumber);
+                      final isBookmarked = (_currentSurahNumber == surahNum) &&
+                          (_savedAyah == ayahNum ||
+                              _temporaryActiveAyah == ayahNum);
+
+                      final isTargetScrollAyah =
+                          surahNum == widget.surahNumber &&
+                              _pendingInitialAyah == ayahNum;
+
+                      return RepaintBoundary(
+                        key: isTargetScrollAyah ? _targetAyahKey : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              InkWell(
+                                borderRadius: BorderRadius.circular(16),
+                                onTap: () {
+                                  _showAyahActionSheet(
+                                    context,
+                                    verse,
+                                    surahNumber: surahNum,
+                                    surahName: _getSurahName(surahNum),
+                                    revelation: _getSurahRevelation(surahNum),
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      vertical: 16, horizontal: 8),
+                                  decoration: BoxDecoration(
+                                    color: isBookmarked
+                                        ? colorScheme.primary
+                                                  .withValues(alpha: 0.08)
+                                              : Colors.transparent,
+                                          borderRadius:
+                                              BorderRadius.circular(16),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            // 1. Teks Arab Lebar Penuh dengan Nomor Ayat Inline
+                                            Directionality(
+                                              textDirection: TextDirection.rtl,
+                                              child: settings.showTajwid
+                                                  ? Text.rich(
+                                                      TextSpan(
+                                                        children: [
+                                                          TajweedHighlighter
+                                                              .highlight(
+                                                            verse['arab']!,
+                                                            baseStyle: settings
+                                                                .getArabicStyle(
+                                                              fontSize:
+                                                                  arabFontSize,
+                                                              color: textColor,
+                                                              height: 2.1,
+                                                            ),
+                                                            context: context,
+                                                          ),
+                                                          buildAyahEndMarkerSpan(
+                                                            ayahNumber: ayahNum,
+                                                            arabicFontSize:
+                                                                arabFontSize,
+                                                            accentColor:
+                                                                colorScheme
+                                                                    .primary,
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      textAlign:
+                                                          TextAlign.right,
+                                                    )
+                                                  : Text.rich(
+                                                      TextSpan(
+                                                        children: [
+                                                          TextSpan(
+                                                            text:
+                                                                verse['arab']!,
+                                                            style: settings
+                                                                .getArabicStyle(
+                                                              fontSize:
+                                                                  arabFontSize,
+                                                              color: textColor,
+                                                              height: 2.1,
+                                                            ),
+                                                          ),
+                                                          buildAyahEndMarkerSpan(
+                                                            ayahNumber: ayahNum,
+                                                            arabicFontSize:
+                                                                arabFontSize,
+                                                            accentColor:
+                                                                colorScheme
+                                                                    .primary,
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      textAlign:
+                                                          TextAlign.right,
+                                                    ),
+                                            ),
+
+                                            // Indikator Sujud Tilawah (jika ada)
+                                            if (_isSujudTilawah(
+                                                surahNum, ayahNum)) ...[
+                                              const SizedBox(height: 8),
+                                              Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: InkWell(
+                                                  onTap: () {
+                                                    if (AppSettings()
+                                                        .hapticEnabled) {
+                                                      HapticFeedback
+                                                          .lightImpact();
+                                                    }
+                                                    _showSujudTilawahDialog(
+                                                        context);
+                                                  },
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          999),
+                                                  child: Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 4),
+                                                    decoration: BoxDecoration(
+                                                      color: colorScheme.primary
+                                                          .withValues(
+                                                              alpha: 0.12),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              999),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Icon(
+                                                            Icons
+                                                                .accessibility_new_rounded,
+                                                            color: colorScheme
+                                                                .primary,
+                                                            size: 14),
+                                                        const SizedBox(
+                                                            width: 4),
+                                                        Text(
+                                                          'Sujud Tilawah',
+                                                          style: TextStyle(
+                                                            color: colorScheme
+                                                                .primary,
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+
+                                            // 2. Teks Latin (Transliterasi)
+                                            if (settings.showLatin) ...[
+                                              const SizedBox(height: 12),
+                                              Text(
+                                                QuranTransliterator.toLatin(
+                                                    verse['arab']!),
+                                                style: TextStyle(
+                                                  fontSize: 13.5,
+                                                  color: sageColor,
+                                                  fontStyle: FontStyle.italic,
+                                                  fontWeight: FontWeight.w500,
+                                                  height: 1.5,
+                                                ),
+                                              ),
+                                            ],
+
+                                            // 3. Terjemahan
+                                            if (settings.showTranslation) ...[
+                                              const SizedBox(height: 8),
+                                              Text(
+                                                verse['translation']!,
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  color: settings.isDarkMode
+                                                      ? Colors.white70
+                                                      : const Color(
+                                                          0xFF333830),
+                                                  fontWeight: FontWeight.w400,
+                                                  height: 1.55,
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    Divider(
+                                      color: settings.isDarkMode
+                                          ? Colors.white10
+                                          : const Color(0xFFE8E7E0),
+                                      height: 1,
+                                      thickness: 1,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+
+              // ── Assistive Touch Floating Overlay ──────────────────────
+              QuranAssistiveTouch(
+                availableHeight: constraints.maxHeight,
+                scrollController: _getScrollController(_currentSurahNumber),
+                surahNumber: _currentSurahNumber,
+                surahName: _currentSurahName,
+                revelation: _currentRevelation,
+                totalVerses: _getTotalVerses(_currentSurahNumber),
+                allSurahList: _allSurah,
+                onJumpToAyah: _jumpToAyah,
+                onJumpToSurah: (surah) => _goToSurah(surah),
+                onOpenDisplaySettings: () =>
+                    _showQuickDisplaySettings(context),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
