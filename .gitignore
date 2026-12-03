@@ -42,6 +42,9 @@ app.*.map.json
 # Keystore & signing (sensitive - DO NOT COMMIT)
 android/key.properties
 android/app/release.keystore
+**/*.jks
+**/*.keystore
+debug-info/
 
 # Android Studio will place build artifacts here
 /android/app/debug
